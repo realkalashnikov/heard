@@ -1,1 +1,1 @@
-{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","noEmit":true},"include":["packages/*/src/**/*.ts"]}
+{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","jsx":"react-jsx","noEmit":true},"include":["packages/*/src/**/*.ts","web"]}

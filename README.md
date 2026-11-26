@@ -1,6 +1,10 @@
 # Heard
 
-Player de música aberto para Windows, web e Android. O primeiro marco estabelece a base do projeto; ainda não há aplicativo para instalar.
+[Abrir a Sala de escuta](https://realkalashnikov.github.io/heard/). Ouça três estudos eletrônicos originais ou importe áudio do dispositivo. Os arquivos permanecem no navegador e a fila dura até fechar ou recarregar a página.
+
+![Sala de escuta do Heard com a coleção Estudos de luz e os controles de reprodução](docs/sala-de-escuta.png)
+
+Use `bun run dev` para abrir o player localmente ou `bun run build` para gerar o site de produção.
 
 ## Desenvolvimento
 
