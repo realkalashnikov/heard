@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { decode, studies, type Track } from "./audio";
+import { decode, type Track } from "./audio";
+import { Catalog, featured } from "./catalog";
 import "./style.css";
 
 function Room() {
-	const [tracks, setTracks] = useState(studies);
+	const [tracks, setTracks] = useState([featured]);
+	const remote = useRef<HTMLAudioElement | null>(null);
 	const [index, select] = useState(0);
 	const [status, setStatus] = useState("ready");
 	const [error, setError] = useState("");
@@ -20,6 +22,16 @@ function Room() {
 
 	async function play(i: number) {
 		const request = ++ticket.current;
+		if (remote.current) {
+			remote.current.onended =
+				remote.current.onerror =
+				remote.current.ontimeupdate =
+					null;
+			remote.current.pause();
+			remote.current.removeAttribute("src");
+			remote.current.load();
+			remote.current = null;
+		}
 		if (source.current) {
 			source.current.onended = null;
 			source.current.stop();
@@ -31,6 +43,28 @@ function Room() {
 		setStatus("loading");
 		setError("");
 		try {
+			const stream = library.current[i].stream;
+			if (stream) {
+				const media = new Audio(stream.url);
+				remote.current = media;
+				media.ontimeupdate = () => setElapsed(media.currentTime);
+				media.onerror = () => {
+					setStatus("ready");
+					setError(
+						"Stream indisponível. Tente novamente ou escolha outra faixa.",
+					);
+				};
+				media.onended = () => {
+					if (i + 1 < library.current.length) void play(i + 1);
+					else {
+						setStatus("ready");
+						setElapsed(0);
+					}
+				};
+				await media.play();
+				if (request === ticket.current) setStatus("playing");
+				return;
+			}
 			audio.current ??= new AudioContext();
 			const ctx = audio.current;
 			await ctx.resume();
@@ -57,12 +91,29 @@ function Room() {
 			if (request === ticket.current) {
 				setStatus("ready");
 				setError(
-					"Não foi possível tocar esta faixa. Experimente outro arquivo de áudio.",
+					"Não foi possível tocar esta faixa. Tente novamente ou escolha outra.",
 				);
 			}
 		}
 	}
 	async function toggle() {
+		if (remote.current) {
+			if (status === "ready") return play(index);
+			if (!remote.current.paused) {
+				remote.current.pause();
+				setStatus("paused");
+			} else {
+				const media = remote.current;
+				try {
+					await media.play();
+					if (media === remote.current) setStatus("playing");
+				} catch {
+					if (media === remote.current)
+						setError("Não foi possível retomar a faixa.");
+				}
+			}
+			return;
+		}
 		const ctx = audio.current;
 		if (!ctx || !source.current) return play(index);
 		const request = ticket.current;
@@ -75,7 +126,7 @@ function Room() {
 		}
 	}
 	useEffect(() => {
-		if (status !== "playing") return;
+		if (status !== "playing" || remote.current) return;
 		const timer = window.setInterval(
 			() => setElapsed((audio.current?.currentTime ?? 0) - start.current),
 			250,
@@ -87,7 +138,7 @@ function Room() {
 		const additions: Track[] = Array.from(files, (file) => ({
 			title: file.name.replace(/\.[^.]+$/, ""),
 			artist: "Arquivo local",
-            id: crypto.randomUUID(),
+			id: crypto.randomUUID(),
 			file,
 			tone: 0,
 		}));
@@ -99,15 +150,15 @@ function Room() {
 			<header>
 				<strong className="brand">◖ heard</strong>
 				<span>Sala de escuta</span>
-				<small>PLAYER LOCAL</small>
+				<small>STREAMING + LOCAL</small>
 			</header>
 			<main>
 				<div className="heading">
 					<div>
-                        <span className="eyebrow">COLEÇÃO PESSOAL</span>
-						<h1>Sala de escuta</h1>
+						<span className="eyebrow">SALA DE ESCUTA</span>
+						<h1>Descobrir</h1>
 					</div>
-                    <button type="button" onClick={() => picker.current?.click()}>
+					<button type="button" onClick={() => picker.current?.click()}>
 						＋ Importar áudio
 					</button>
 					<input
@@ -122,19 +173,17 @@ function Room() {
 						}}
 					/>
 				</div>
-				<section className="hero">
-					<div className="record" aria-hidden="true" />
-					<div className="sleeve">
-                        <span className="eyebrow">HEARD STUDIO　/　VOL. 01</span>
-						<h2>
-							Estudos
-							<br />
-							<em>de luz.</em>
-						</h2>
-						<p>Três miniaturas eletrônicas originais.</p>
-                        <button type="button" onClick={() => void play(0)}>▶　Ouvir coleção</button>
-					</div>
-				</section>
+				<Catalog
+					add={(t, immediate) => {
+						const next = [
+							...library.current,
+							{ ...t, id: crypto.randomUUID() },
+						];
+						library.current = next;
+						setTracks(next);
+						if (immediate) void play(next.length - 1);
+					}}
+				/>
 				<div className="sectionTitle">
 					<h2>Fila de reprodução</h2>
 					<small>{tracks.length} faixas</small>
@@ -142,7 +191,8 @@ function Room() {
 				<ol>
 					{tracks.map((t, i) => (
 						<li key={t.id}>
-							<button type="button"
+							<button
+								type="button"
 								className="row"
 								aria-current={index === i ? "true" : undefined}
 								onClick={() => void play(i)}
@@ -172,14 +222,16 @@ function Room() {
 						{Math.floor(elapsed / 60)}:
 						{String(Math.floor(elapsed) % 60).padStart(2, "0")}
 					</output>
-					<button type="button"
+					<button
+						type="button"
 						disabled={!index}
 						aria-label="Faixa anterior"
 						onClick={() => void play(index - 1)}
 					>
 						◂◂
 					</button>
-					<button type="button"
+					<button
+						type="button"
 						className="play"
 						disabled={status === "loading"}
 						aria-label={action}
@@ -187,7 +239,8 @@ function Room() {
 					>
 						{status === "playing" ? "Ⅱ" : "▶"}
 					</button>
-					<button type="button"
+					<button
+						type="button"
 						disabled={index + 1 === tracks.length}
 						aria-label="Próxima faixa"
 						onClick={() => void play(index + 1)}

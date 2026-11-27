@@ -1,0 +1,71 @@
+.catalog {
+	margin: 1.5rem 0 2rem;
+	padding: clamp(1rem, 4vw, 3rem);
+	border-radius: 22px;
+	background: #282d37;
+	color: #fffaf4;
+}
+.catalog h2 {
+	font:
+		normal clamp(2.4rem, 6vw, 4rem) / 1.1 Georgia,
+		serif;
+	letter-spacing: -0.05em;
+	margin: 0.5rem 0 1.25rem;
+}
+.catalog form,
+.result {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+}
+.catalog input {
+	flex: 1;
+	min-width: 0;
+	font: inherit;
+	border: 0;
+	border-radius: 12px;
+	padding: 0.8rem;
+}
+.catalog button {
+	background: #f4dec6;
+	color: #32251f;
+	border-radius: 12px;
+	padding: 0.7rem 1rem;
+	font-weight: 650;
+}
+.catalog p,
+.result small {
+	color: #dbd8d3;
+}
+.catalog p {
+	margin: 1.25rem 0 0.4rem;
+}
+.result {
+	padding: 0.75rem 0;
+	border-top: 1px solid #56575b;
+}
+.result .song {
+	flex: 1;
+}
+.result a {
+	color: inherit;
+}
+.result button {
+	background: #404752;
+	color: #fff;
+}
+.catalog :focus-visible {
+	outline: 3px solid #edb476;
+	outline-offset: 2px;
+}
+@media (max-width: 500px) {
+	.result {
+		flex-wrap: wrap;
+	}
+	.result .song {
+		flex-basis: 100%;
+	}
+	.result .song small {
+		white-space: normal;
+	}
+}

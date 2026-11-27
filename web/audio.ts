@@ -1,6 +1,7 @@
 import { localFiles } from "../packages/core/src/source";
 
 export type Track = {
+ stream?: { url: string; page: string; license: string; terms: string };
  id: string;
 	title: string;
 	artist: string;

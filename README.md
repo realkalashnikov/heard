@@ -1,8 +1,8 @@
 # Heard
 
-[Abrir a Sala de escuta](https://realkalashnikov.github.io/heard/). Ouça três estudos eletrônicos originais ou importe áudio do dispositivo. Os arquivos permanecem no navegador e a fila dura até fechar ou recarregar a página.
+[Abrir o Heard](https://realkalashnikov.github.io/heard/). Busque músicas independentes do Jamendo pelo Openverse, ouça faixas completas e adicione músicas à fila. A busca consulta o Openverse e o áudio é transmitido pelo provedor. Também é possível importar arquivos sem enviá-los a um servidor. A fila dura até fechar ou recarregar a página.
 
-![Sala de escuta do Heard com a coleção Estudos de luz e os controles de reprodução](docs/sala-de-escuta.png)
+![Busca por piano no catálogo, resultados com artista e licença, e controles de reprodução](docs/descobrir.png)
 
 Use `bun run dev` para abrir o player localmente ou `bun run build` para gerar o site de produção.
 
