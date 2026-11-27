@@ -1,0 +1,7 @@
+/.gradle
+/build
+/local.properties
+/.idea
+/.tauri
+/app/build
+/buildSrc/build

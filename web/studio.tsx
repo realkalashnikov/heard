@@ -34,6 +34,8 @@ import { importFile, localLibrary, readPreference, remember } from "./library";
 import { Lyrics } from "./lyrics";
 import { LastfmSettings, LastfmTrack, useLastfm } from "./lastfm";
 import { fm } from "./scrobbles";
+import { DiscordSettings, useDiscord } from './presence';
+import { useMediaSession } from './media-session';
 import { LocalDeck, YouTubeDeck, useQueue } from "./playback";
 import "@fontsource-variable/inter";
 import "./studio.css";
@@ -70,6 +72,8 @@ export function Studio() {
 	const player = useQueue();
 	const track = player.current?.track;
 	const lastfm = useLastfm(player.current?.key, track, player.state);
+	const discord = useDiscord(player.current?.key, track, player.state);
+	useMediaSession(player);
 	const playing = player.state.status === "playing";
 	const newReleases = useCatalog("kind=album");
 	const results = useCatalog(
@@ -493,6 +497,7 @@ export function Studio() {
 							</label>
 							<h2 className="list-title">Integrações</h2>
 							<LastfmSettings integration={lastfm} />
+							<DiscordSettings presence={discord}/>
 						</>
 					)}
 				</main>
