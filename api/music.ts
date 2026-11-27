@@ -7,6 +7,6 @@ export default async function music(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url ?? '/', 'https://heard.invalid');
   url.pathname = url.searchParams.has('id') ? '/api/browse' : '/api/search';
   const response = await catalogResponse(url);
-  response.headers.forEach((value, key) => res.setHeader(key, value));
+  response.headers.forEach((value, key) => { res.setHeader(key, value); });
   res.writeHead(response.status).end(await response.text());
 }

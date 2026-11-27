@@ -8,6 +8,8 @@ Favoritas e arquivos importados ficam no dispositivo entre sessões. Há fila, l
 
 [Tocando agora no celular](docs/heard-mobile.png)
 
+[Configurar Last.fm](docs/integracoes.md): autorização, scrobbles com fila offline, curtidas e histórico em **Ajustes**.
+
 Use `bun run dev` para abrir o player localmente ou `bun run build` para gerar o site de produção.
 
 ## Desenvolvimento

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { catalogResponse } from './server/music.ts';
+import { lastfmHandler } from './server/lastfm.ts';
 
 export default defineConfig({
   plugins: [{
@@ -7,6 +8,7 @@ export default defineConfig({
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
+        if (url.pathname === '/api/lastfm') return lastfmHandler(req, res);
         if (url.pathname !== '/api/music' || req.method !== 'GET') return next();
         url.pathname = url.searchParams.has('id') ? '/api/browse' : '/api/search';
         const response = await catalogResponse(url);

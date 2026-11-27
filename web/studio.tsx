@@ -32,6 +32,8 @@ import {
 } from "./music";
 import { importFile, localLibrary, readPreference, remember } from "./library";
 import { Lyrics } from "./lyrics";
+import { LastfmSettings, LastfmTrack, useLastfm } from "./lastfm";
+import { fm } from "./scrobbles";
 import { LocalDeck, YouTubeDeck, useQueue } from "./playback";
 import "@fontsource-variable/inter";
 import "./studio.css";
@@ -47,7 +49,9 @@ const destinations = [
 type Page = (typeof destinations)[number]["id"] | "detail" | "playing";
 
 export function Studio() {
-	const [page, setPage] = useState<Page>("home");
+	const [page, setPage] = useState<Page>(() =>
+		location.hash.startsWith("#lastfm=") ? "settings" : "home",
+	);
 	const [detail, setDetail] = useState<Entry>();
 	const [beforeDetail, setBeforeDetail] = useState<Page>("home");
 	const [text, setText] = useState("");
@@ -65,6 +69,7 @@ export function Studio() {
 	const search = useRef<HTMLInputElement>(null);
 	const player = useQueue();
 	const track = player.current?.track;
+	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const playing = player.state.status === "playing";
 	const newReleases = useCatalog("kind=album");
 	const results = useCatalog(
@@ -117,6 +122,19 @@ export function Studio() {
 			list.map((x) => (x.source === "local" ? { ...x, cover: undefined } : x)),
 		);
 		setSaved(list);
+		if (lastfm.account && entry.artist)
+			void fm(
+				{
+					action: savedIds.has(entry.id) ? "unlove" : "love",
+					track: entry.title,
+					artist: entry.artist,
+				},
+				lastfm.account,
+			).catch(() =>
+				setNotice(
+					"Favorita salva neste dispositivo. Last.fm não confirmou a alteração.",
+				),
+			);
 	}
 	const actions = {
 		open,
@@ -443,6 +461,7 @@ export function Studio() {
 									</button>
 								</div>
 							)}
+							{lastfm.account && track?.artist && <LastfmTrack key={track.id} account={lastfm.account} track={track} search={value=>{setText(value);setQuery(value);setKind('song');go('search');}}/>}
 						</section>
 					)}
 					{page === "settings" && (
@@ -472,6 +491,8 @@ export function Studio() {
 									}}
 								/>
 							</label>
+							<h2 className="list-title">Integrações</h2>
+							<LastfmSettings integration={lastfm} />
 						</>
 					)}
 				</main>

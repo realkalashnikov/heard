@@ -294,7 +294,11 @@ export function useQueue() {
 	const index = queue.findIndex((x) => x.key === key);
 	const current = queue[index];
 	function select(key: string) {
-		if (current?.key === key) { controls.current?.seek(0); controls.current?.resume(); return; }
+		if (current?.key === key) {
+			controls.current?.seek(0);
+			controls.current?.resume();
+			return;
+		}
 		controls.current?.pause();
 		setState({ status: "loading", position: 0, duration: 0 });
 		setKey(key);
@@ -303,9 +307,8 @@ export function useQueue() {
 		const item = { key: crypto.randomUUID(), track };
 		setQueue((previous) => {
 			const pos = previous.findIndex((x) => x.key === key);
-			return now && pos >= 0
-				? [...previous.slice(0, pos + 1), item, ...previous.slice(pos + 1)]
-				: [...previous, item];
+			if (!now) return [...previous, item];
+			return [...previous.slice(0, pos + 1), item, ...previous.slice(pos + 1)];
 		});
 		if (now) select(item.key);
 	}
