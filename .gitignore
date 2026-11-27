@@ -8,3 +8,4 @@ target/
 *.jks
 *.key
 *.log
+.vercel/

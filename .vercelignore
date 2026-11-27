@@ -1,0 +1,8 @@
+.git/
+.github/
+docs/
+src-tauri/
+.env*
+*.keystore
+*.jks
+*.key

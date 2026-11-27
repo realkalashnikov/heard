@@ -1,6 +1,7 @@
 {
   "name": "heard",
   "private": true,
+  "type": "module",
   "license": "GPL-3.0-only",
   "packageManager": "bun@1.4.3",
   "workspaces": [
@@ -14,13 +15,20 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.8",
+    "@types/bun": "^1.4.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/youtube": "^0.3.0",
     "typescript": "5.9.3",
     "vite": "^8.4.0"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tauri-apps/api": "^2.12.5",
+    "music-metadata": "^13.0.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "youtubei.js": "^18.3.0"
   }
 }
