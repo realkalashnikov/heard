@@ -1,8 +1,12 @@
 # Heard
 
-[Abrir o Heard](https://realkalashnikov.github.io/heard/). Busque músicas independentes do Jamendo pelo Openverse, ouça faixas completas e adicione músicas à fila. A busca consulta o Openverse e o áudio é transmitido pelo provedor. Também é possível importar arquivos sem enviá-los a um servidor. A fila dura até fechar ou recarregar a página.
+[Abrir o Heard](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/). Busque músicas, artistas e álbuns no YouTube Music, abra um álbum e toque pelo player oficial do YouTube. Para começar, experimente **folded** ou qualquer outra busca. A disponibilidade de reprodução depende do YouTube e da região.
 
-![Busca por piano no catálogo, resultados com artista e licença, e controles de reprodução](docs/descobrir.png)
+Favoritas e arquivos importados ficam no dispositivo entre sessões. Há fila, letras via LRCLIB, temas claro e escuro e fundo opcional com as cores da capa. A fila de reprodução dura uma sessão.
+
+![Busca real por Folded e player incorporado da gravação da Kehlani](docs/heard-desktop.png)
+
+[Tocando agora no celular](docs/heard-mobile.png)
 
 Use `bun run dev` para abrir o player localmente ou `bun run build` para gerar o site de produção.
 

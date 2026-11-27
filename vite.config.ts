@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { catalogResponse } from './server/music';
+import { catalogResponse } from './server/music.ts';
 
 export default defineConfig({
   plugins: [{
