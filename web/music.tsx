@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	ArrowRight,
+	CaretLeft,
+	CaretRight,
 	Heart,
 	MusicNotes,
 	Play,
@@ -9,16 +11,21 @@ import {
 } from "@phosphor-icons/react";
 import { clock, type Entry, type Kind } from "../packages/core/src/catalog";
 
-export const hosted = "https://realkalashnikov-heard.vercel.app";
+export const hosted =
+	import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") ||
+	"https://realkalashnikov-heard.vercel.app";
 export const backend =
-	location.protocol === "tauri:" ||
+	import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") ||
+	(location.protocol === "tauri:" ||
 	["tauri.localhost", "realkalashnikov.github.io"].includes(location.hostname)
 		? hosted
-		: "";
+		: "");
+
 export function useCatalog(params: string | null) {
 	const [data, setData] = useState<{
 		query: string | null;
 		entries: Entry[];
+		sections?: { title: string; entries: Entry[] }[];
 		error: string;
 	}>({ query: null, entries: [], error: "" });
 	const [retry, setRetry] = useState(0);
@@ -26,22 +33,35 @@ export function useCatalog(params: string | null) {
 		if (params === null) return;
 		const controller = new AbortController();
 		setData({ query: null, entries: [], error: "" });
-		void fetch(`${backend}/api/music?${params}`, {
+		const path =
+			params === "home" ? "/api/music?feed=home" : `/api/music?${params}`;
+		void fetch(`${backend}${path}`, {
 			signal: controller.signal,
 			cache: retry ? "reload" : "default",
 		})
 			.then(async (r) => {
 				if (!r.ok) throw new Error();
 				const payload = await r.json();
-				if (!Array.isArray(payload.entries)) throw new Error();
+				if (!Array.isArray(payload.entries) && !Array.isArray(payload.sections))
+					throw new Error();
 				if (!controller.signal.aborted)
-					setData({ query: params, entries: payload.entries, error: "" });
+					setData({
+						query: params,
+						entries:
+							payload.entries ??
+							payload.sections.flatMap(
+								(section: { entries?: Entry[] }) => section.entries ?? [],
+							),
+						sections: payload.sections,
+						error: "",
+					});
 			})
 			.catch(() => {
 				if (!controller.signal.aborted)
 					setData({
 						query: params,
 						entries: [],
+						sections: undefined,
 						error: "Não foi possível consultar o YouTube Music.",
 					});
 			});
@@ -49,6 +69,7 @@ export function useCatalog(params: string | null) {
 	}, [params, retry]);
 	return {
 		entries: data.query === params ? data.entries : [],
+		sections: data.query === params ? data.sections : undefined,
 		error: data.query === params ? data.error : "",
 		loading: params !== null && data.query !== params,
 		retry: () => setRetry((v) => v + 1),
@@ -72,7 +93,7 @@ export function Art({
 				<img
 					alt=""
 					src={url}
-					loading={large ? "eager" : "lazy"}
+					decoding="async"
 					onError={() => setFailed(url)}
 				/>
 			) : (
@@ -81,17 +102,20 @@ export function Art({
 		</span>
 	);
 }
+
 export const names: Record<Kind, string> = {
 	song: "Músicas",
 	artist: "Artistas",
 	album: "Álbuns",
 };
+
 export type Actions = {
 	open: (entry: Entry) => void;
 	add: (entry: Entry) => void;
 	save: (entry: Entry) => void;
 	saved: Set<string>;
 };
+
 export function Rows({
 	entries,
 	actions,
@@ -114,7 +138,11 @@ export function Rows({
 							<b>{entry.title}</b>
 							<small>
 								{entry.artist ||
-									(entry.kind === "artist" ? "Artista" : "Arquivo local")}
+									(entry.kind === "artist"
+										? "Artista"
+										: entry.source === "local"
+											? "Arquivo local"
+											: entry.album || "YouTube Music")}
 							</small>
 						</span>
 					</button>
@@ -158,6 +186,7 @@ export function Rows({
 		</ul>
 	);
 }
+
 export function CatalogState({
 	catalog,
 }: {
@@ -184,6 +213,111 @@ export function CatalogState({
 		);
 	return null;
 }
+
+function AlbumCard({
+	entry,
+	onOpen,
+}: {
+	entry: Entry;
+	onOpen: (entry: Entry) => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={() => onOpen(entry)}
+			className="album"
+		>
+			<span className="album-art">
+				<Art entry={entry} large />
+				<span className="album-shade" aria-hidden="true" />
+				<span className="album-play" aria-hidden="true">
+					<Play weight="fill" />
+				</span>
+			</span>
+			<span className="names">
+				<b>{entry.title}</b>
+				<small>
+					{entry.artist ||
+						(entry.playlistId ? "Playlist · YouTube Music" : "YouTube Music")}
+				</small>
+			</span>
+		</button>
+	);
+}
+
+export function Shelf({
+	entries,
+	onOpen,
+}: {
+	entries: Entry[];
+	onOpen: (entry: Entry) => void;
+}) {
+	const trackRef = useRef<HTMLDivElement>(null);
+	const [canPrev, setCanPrev] = useState(false);
+	const [canNext, setCanNext] = useState(false);
+
+	const measure = useCallback(() => {
+		const el = trackRef.current;
+		if (!el) return;
+		setCanPrev(el.scrollLeft > 8);
+		setCanNext(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
+	}, []);
+
+	useEffect(() => {
+		const el = trackRef.current;
+		if (!el || !entries.length) {
+			setCanPrev(false);
+			setCanNext(false);
+			return;
+		}
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [entries, measure]);
+
+	function scroll(direction: -1 | 1) {
+		const el = trackRef.current;
+		if (!el) return;
+		el.scrollBy({
+			left: direction * Math.max(240, el.clientWidth * 0.78),
+			behavior: "smooth",
+		});
+	}
+
+	return (
+		<div className="shelf">
+			<button
+				type="button"
+				className="shelf-arrow left"
+				aria-label="Rolar para a esquerda"
+				disabled={!canPrev}
+				onClick={() => scroll(-1)}
+			>
+				<CaretLeft weight="bold" />
+			</button>
+			<div
+				ref={trackRef}
+				className="shelf-track"
+				onScroll={measure}
+			>
+				{entries.map((entry) => (
+					<AlbumCard key={entry.id} entry={entry} onOpen={onOpen} />
+				))}
+			</div>
+			<button
+				type="button"
+				className="shelf-arrow right"
+				aria-label="Rolar para a direita"
+				disabled={!canNext}
+				onClick={() => scroll(1)}
+			>
+				<CaretRight weight="bold" />
+			</button>
+		</div>
+	);
+}
+
 export function Albums({
 	entries,
 	onOpen,
@@ -194,30 +328,20 @@ export function Albums({
 	return (
 		<div className="albums">
 			{entries.map((entry) => (
-				<button
-					type="button"
-					key={entry.id}
-					onClick={() => onOpen(entry)}
-					className="album"
-				>
-					<Art entry={entry} large />
-					<span className="names">
-						<b>{entry.title}</b>
-						<small>{entry.artist}</small>
-					</span>
-				</button>
+				<AlbumCard key={entry.id} entry={entry} onOpen={onOpen} />
 			))}
 		</div>
 	);
 }
+
 export function Feature({ entry, open }: { entry: Entry; open: () => void }) {
 	return (
-		<article className="feature">
+		<article className="feature glass-card">
 			<div className="feature-copy">
 				<span className="kicker">DESTAQUE DA BUSCA</span>
 				<h2>{entry.title}</h2>
 				<p>{entry.artist}</p>
-				<button className="pill" type="button" onClick={open}>
+				<button className="pill accent" type="button" onClick={open}>
 					<Play weight="fill" size={15} />{" "}
 					{entry.kind === "song" ? "Reproduzir" : "Ver detalhes"}
 				</button>

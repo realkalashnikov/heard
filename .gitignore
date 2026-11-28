@@ -19,6 +19,7 @@ src-tauri/gen/android/app/.gradle/
 src-tauri/gen/android/app/src/main/assets/
 src-tauri/gen/android/app/src/main/jniLibs/
 .local-artifacts/
+src-tauri/resources/
 src-tauri/target-android/
 src-tauri/gen/android/local.properties
 src-tauri/gen/android/app/tauri.properties

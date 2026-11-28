@@ -2,5 +2,8 @@
   "framework": "vite",
   "installCommand": "bun install --frozen-lockfile",
   "buildCommand": "bun run build",
-  "functions": { "api/music.ts": { "maxDuration": 30 } }
+  "functions": {
+    "api/music.ts": { "maxDuration": 30 },
+    "api/stream.ts": { "maxDuration": 30 }
+  }
 }

@@ -281,67 +281,109 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 		}
 	}
 	return (
-		<section className="connection">
-			<h3>Last.fm</h3>
+		<section className="settings-card">
+			<div className="settings-card-head">
+				<div>
+					<h3>Last.fm</h3>
+					{!account ? (
+						<p>
+							Envie scrobbles e consulte seu histórico ao autorizar sua conta.
+						</p>
+					) : (
+						<p>
+							Conectado como{" "}
+							<a
+								href={`https://www.last.fm/user/${encodeURIComponent(account.user)}`}
+								target="_blank"
+								rel="noreferrer"
+							>
+								{account.user}
+							</a>
+							.
+						</p>
+					)}
+				</div>
+				{!account ? (
+					available === false || grant ? null : (
+						<button
+							type="button"
+							className="pill accent"
+							disabled={busy || !available}
+							onClick={connect}
+						>
+							Conectar Last.fm
+						</button>
+					)
+				) : (
+					<div className="connection-actions">
+						<button
+							type="button"
+							className="pill"
+							onClick={() => refresh((n) => n + 1)}
+						>
+							Atualizar
+						</button>
+						<button
+							type="button"
+							className="pill quiet"
+							onClick={() => {
+								authorize(null);
+								setRows([]);
+								setMessage("Conta desconectada.");
+							}}
+						>
+							Desconectar
+						</button>
+					</div>
+				)}
+			</div>
 			{!account ? (
 				<>
-					<p>
-						Envie scrobbles e consulte seu histórico ao autorizar sua conta.
-					</p>
-					{available === false ? (
-						<p>
+					{available === false && (
+						<p className="settings-note">
 							O administrador ainda precisa configurar as credenciais do Last.fm
 							no servidor.
 						</p>
-					) : grant ? (
+					)}
+					{grant && (
 						<div className="connection-actions">
 							<a
-								className="pill"
+								className="pill accent"
 								href={grant.url}
 								target="_blank"
 								rel="noreferrer"
 							>
 								Autorizar no Last.fm
 							</a>
-							<button type="button" disabled={busy} onClick={confirm}>
+							<button
+								type="button"
+								className="pill"
+								disabled={busy}
+								onClick={confirm}
+							>
 								Já autorizei
 							</button>
 							<button
 								type="button"
+								className="pill quiet"
 								disabled={busy}
 								onClick={() => setGrant(null)}
 							>
 								Cancelar
 							</button>
 						</div>
-					) : (
-						<button
-							type="button"
-							className="pill"
-							disabled={busy || !available}
-							onClick={connect}
-						>
-							Conectar Last.fm
-						</button>
 					)}
 				</>
 			) : (
 				<>
-					<p>
-						Conectado como{" "}
-						<a
-							href={`https://www.last.fm/user/${encodeURIComponent(account.user)}`}
-							target="_blank"
-							rel="noreferrer"
-						>
-							{account.user}
-						</a>
-						.
-					</p>
-					<div className="connection-actions">
+					<div className="connection-filters">
 						<label>
-							Exibir{" "}
-							<select value={view} onChange={(e) => setView(e.target.value)}>
+							Exibir
+							<select
+								className="select-field"
+								value={view}
+								onChange={(e) => setView(e.target.value)}
+							>
 								{views.map(([id, name]) => (
 									<option key={id} value={id}>
 										{name}
@@ -351,8 +393,9 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 						</label>
 						{view.startsWith("user.getTop") && (
 							<label>
-								Período{" "}
+								Período
 								<select
+									className="select-field"
 									value={period}
 									onChange={(e) => setPeriod(e.target.value)}
 								>
@@ -364,62 +407,178 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 								</select>
 							</label>
 						)}
-						<button type="button" onClick={() => refresh((n) => n + 1)}>
-							Atualizar
-						</button>
-						<button
-							type="button"
-							onClick={() => {
-								authorize(null);
-								setRows([]);
-								setMessage("Conta desconectada.");
-							}}
-						>
-							Desconectar
-						</button>
 					</div>
-					<ol>
-						{rows.map((r, i) => (
-							<li key={`${r.name}-${i}`}>
-								{r.name} {r.artist?.["#text"] || r.artist?.name || ""}
-								{r.playcount ? ` · ${r.playcount} reproduções` : ""}
-							</li>
-						))}
-					</ol>
+					{rows.length > 0 && (
+						<ol className="connection-list">
+							{rows.map((r, i) => (
+								<li key={`${r.name}-${i}`}>
+									<span>
+										{r.name} {r.artist?.["#text"] || r.artist?.name || ""}
+									</span>
+									{r.playcount && <small>{r.playcount} reproduções</small>}
+								</li>
+							))}
+						</ol>
+					)}
 				</>
 			)}
-			<p aria-live="polite">{message || integration.message}</p>
+			{(message || integration.message) && (
+				<p className="settings-note" aria-live="polite">
+					{message || integration.message}
+				</p>
+			)}
 		</section>
 	);
 }
 
-export function LastfmTrack({account, track, search}: {account:Account;track:Entry;search:(query:string)=>void}) {
-	const [method, setMethod] = useState('track.getInfo');
-	const [tag, setTag] = useState('');
-	const [info, setInfo] = useState('');
+export function LastfmTrack({
+	account,
+	track,
+	search,
+}: {
+	account: Account;
+	track: Entry;
+	search: (query: string) => void;
+}) {
+	const [method, setMethod] = useState("track.getInfo");
+	const [tag, setTag] = useState("");
+	const [info, setInfo] = useState("");
 	const [rows, setRows] = useState<Row[]>([]);
-	const [feedback, setFeedback] = useState('');
-	const [sending,setSending]=useState(false);
-	useEffect(()=>{
+	const [feedback, setFeedback] = useState("");
+	const [sending, setSending] = useState(false);
+	useEffect(() => {
 		let current = true;
-		setRows([]); setInfo('Consultando o Last.fm…');
-		type Data = {track?: {listeners?: string; userplaycount?: string}; similartracks?:{track: Row[]}; similarartists?:{artist:Row[]}};
-		void fm<{data:Data}>({action:'read', method, track:track.title, artist:track.artist},account).then(({data})=>{
-			if (!current) return;
-			if (method==='track.getInfo') {setInfo(`${data.track?.listeners ?? '0'} ouvintes · ${data.track?.userplaycount ?? '0'} scrobbles seus`);return;}
-			const items = data.similartracks?.track ?? data.similarartists?.artist ?? [];
-			setRows(items); setInfo(items.length ? '' : 'Sem recomendações para esta faixa.');
-		}).catch(error=>{if(current)setInfo(errorText(error));});
-		return ()=>{current=false;};
-	},[account, track, method]);
-	async function sendTag(remove:boolean) {
+		setRows([]);
+		setInfo("Consultando o Last.fm…");
+		type Data = {
+			track?: { listeners?: string; userplaycount?: string };
+			similartracks?: { track: Row[] };
+			similarartists?: { artist: Row[] };
+		};
+		void fm<{ data: Data }>(
+			{
+				action: "read",
+				method,
+				track: track.title,
+				artist: track.artist,
+			},
+			account,
+		)
+			.then(({ data }) => {
+				if (!current) return;
+				if (method === "track.getInfo") {
+					setInfo(
+						`${data.track?.listeners ?? "0"} ouvintes · ${data.track?.userplaycount ?? "0"} scrobbles seus`,
+					);
+					return;
+				}
+				const items =
+					data.similartracks?.track ?? data.similarartists?.artist ?? [];
+				setRows(items);
+				setInfo(items.length ? "" : "Sem recomendações para esta faixa.");
+			})
+			.catch((error) => {
+				if (current) setInfo(errorText(error));
+			});
+		return () => {
+			current = false;
+		};
+	}, [account, track, method]);
+	async function sendTag(remove: boolean) {
 		setSending(true);
-		try {await fm({action:remove?'untag':'tag',tag:tag.trim(),artist:track.artist,track:track.title},account);setFeedback(remove?'Tag removida.':'Tag adicionada.');setTag('');}
-		catch(error){setFeedback(errorText(error));}finally{setSending(false);}
+		try {
+			await fm(
+				{
+					action: remove ? "untag" : "tag",
+					tag: tag.trim(),
+					artist: track.artist,
+					track: track.title,
+				},
+				account,
+			);
+			setFeedback(remove ? "Tag removida." : "Tag adicionada.");
+			setTag("");
+		} catch (error) {
+			setFeedback(errorText(error));
+		} finally {
+			setSending(false);
+		}
 	}
-	return <section className="connection"><h3>Sobre a faixa no Last.fm</h3>
-		<label className="setting">Mostrar <select value={method} onChange={e=>setMethod(e.target.value)}><option value="track.getInfo">Estatísticas</option><option value="track.getSimilar">Faixas semelhantes</option><option value="artist.getSimilar">Artistas semelhantes</option></select></label>
-		<p aria-live="polite">{info}</p>{rows.map(r=>{const query=[r.name,r.artist?.name].filter(Boolean).join(' · '); return <button type="button" key={query} className="back" onClick={()=>search([r.name,r.artist?.name].filter(Boolean).join(' '))}>{query}</button>;})}
-		<form className="connection-actions" onSubmit={e=>{e.preventDefault();void sendTag(false);}}><label>Tag <input maxLength={255} value={tag} onChange={e=>setTag(e.target.value)}/></label><button disabled={sending || !tag.trim()} type="submit">Adicionar tag</button><button disabled={sending || !tag.trim()} type="button" onClick={()=>void sendTag(true)}>Remover tag</button></form><p aria-live="polite">{feedback}</p>
-	</section>;
+	return (
+		<section className="settings-card on-dark">
+			<div className="settings-card-head">
+				<h3>Sobre a faixa no Last.fm</h3>
+				<select
+					className="select-field"
+					aria-label="Modo de consulta Last.fm"
+					value={method}
+					onChange={(e) => setMethod(e.target.value)}
+				>
+					<option value="track.getInfo">Estatísticas</option>
+					<option value="track.getSimilar">Faixas semelhantes</option>
+					<option value="artist.getSimilar">Artistas semelhantes</option>
+				</select>
+			</div>
+			{info && (
+				<p className="settings-note" aria-live="polite">
+					{info}
+				</p>
+			)}
+			{rows.length > 0 && (
+				<div className="connection-chips">
+					{rows.map((r) => {
+						const query = [r.name, r.artist?.name].filter(Boolean).join(" · ");
+						return (
+							<button
+								type="button"
+								key={query}
+								className="chip"
+								onClick={() =>
+									search([r.name, r.artist?.name].filter(Boolean).join(" "))
+								}
+							>
+								{query}
+							</button>
+						);
+					})}
+				</div>
+			)}
+			<form
+				className="connection-actions"
+				onSubmit={(e) => {
+					e.preventDefault();
+					void sendTag(false);
+				}}
+			>
+				<input
+					className="field"
+					aria-label="Tag no Last.fm"
+					placeholder="Adicionar ou remover tag…"
+					maxLength={255}
+					value={tag}
+					onChange={(e) => setTag(e.target.value)}
+				/>
+				<button
+					className="pill"
+					disabled={sending || !tag.trim()}
+					type="submit"
+				>
+					Adicionar tag
+				</button>
+				<button
+					className="pill quiet"
+					disabled={sending || !tag.trim()}
+					type="button"
+					onClick={() => void sendTag(true)}
+				>
+					Remover tag
+				</button>
+			</form>
+			{feedback && (
+				<p className="settings-note" aria-live="polite">
+					{feedback}
+				</p>
+			)}
+		</section>
+	);
 }

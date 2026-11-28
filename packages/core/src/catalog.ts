@@ -11,6 +11,7 @@ export type Entry = {
   artistId?: string;
   albumId?: string;
   source: 'youtube' | 'local';
+  playlistId?: string;
 };
 
 export function clock(seconds: number) {

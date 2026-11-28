@@ -1,7 +1,35 @@
-use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
-use serde::Deserialize;
-use std::sync::Mutex;
+use serde::{Deserialize, Serialize};
+use std::{ffi::c_void, sync::Mutex};
 use tauri::Manager;
+use windows_sys::Win32::{
+    Foundation::FILETIME,
+    Security::Credentials::{
+        CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE,
+        CRED_TYPE_GENERIC,
+    },
+};
+
+const TARGET: &str = "Heard.DiscordSocial.RefreshToken";
+type Wide = *const u16;
+
+#[link(name = "heard_discord_social", kind = "static")]
+unsafe extern "C" {
+    fn heard_discord_start(application_id: Wide, token: Wide, interactive: bool);
+    fn heard_discord_stop();
+    fn heard_discord_set_activity(
+        title: Wide,
+        artist: Wide,
+        album: Wide,
+        cover: Wide,
+        start: i64,
+        end: i64,
+    );
+    fn heard_discord_refresh_token() -> Wide;
+    fn heard_discord_token_revoked() -> bool;
+    fn heard_discord_error() -> Wide;
+    fn heard_discord_ready() -> bool;
+    fn heard_discord_poll();
+}
 
 #[derive(Deserialize)]
 pub(crate) struct Song {
@@ -13,87 +41,330 @@ pub(crate) struct Song {
     end: i64,
 }
 
-pub(crate) type Connection = Mutex<Option<(String, DiscordIpcClient)>>;
+#[derive(Serialize)]
+pub(crate) struct DiscordStatus {
+    connected: bool,
+    message: String,
+    error: Option<String>,
+}
 
-fn label(value: &str) -> String {
-    value
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(100)
-        .collect()
+pub(crate) struct SocialState {
+    started: bool,
+    enabled: bool,
+    auth_halted: bool,
+    has_song: bool,
+    application_id: String,
+    saved_token: Option<String>,
+}
+
+pub(crate) type Connection = Mutex<SocialState>;
+
+pub(crate) fn state() -> Connection {
+    Mutex::new(SocialState {
+        started: false,
+        enabled: false,
+        auth_halted: false,
+        has_song: false,
+        application_id: String::new(),
+        saved_token: None,
+    })
+}
+
+fn credential_target() -> Vec<u16> {
+    TARGET.encode_utf16().chain(Some(0)).collect()
+}
+
+fn read_token() -> Option<String> {
+    let target = credential_target();
+    let mut raw = std::ptr::null_mut();
+    if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut raw) } == 0 || raw.is_null() {
+        return None;
+    }
+    let token = unsafe {
+        let item = &*raw;
+        if item.CredentialBlob.is_null()
+            || item.CredentialBlobSize == 0
+            || item.CredentialBlobSize > 8192
+        {
+            None
+        } else {
+            let bytes = std::slice::from_raw_parts(
+                item.CredentialBlob,
+                item.CredentialBlobSize as usize,
+            );
+            String::from_utf8(bytes.to_vec())
+                .ok()
+                .filter(|value| !value.is_empty())
+        }
+    };
+    unsafe { CredFree(raw as *mut c_void) };
+    token
+}
+
+fn save_token(token: &str) -> Result<(), String> {
+    if token.is_empty() || token.len() > 4096 || token.bytes().any(|byte| byte.is_ascii_control()) {
+        return Err("Refresh token Discord inválido.".into());
+    }
+    let target = credential_target();
+    let mut blob = token.as_bytes().to_vec();
+    let credential = CREDENTIALW {
+        Flags: 0,
+        Type: CRED_TYPE_GENERIC,
+        TargetName: target.as_ptr() as *mut _,
+        Comment: std::ptr::null_mut(),
+        LastWritten: FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        },
+        CredentialBlobSize: blob.len() as u32,
+        CredentialBlob: blob.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        AttributeCount: 0,
+        Attributes: std::ptr::null_mut(),
+        TargetAlias: std::ptr::null_mut(),
+        UserName: std::ptr::null_mut(),
+    };
+    (unsafe { CredWriteW(&credential, 0) } != 0)
+        .then_some(())
+        .ok_or_else(|| "Não foi possível salvar autorização no Cofre do Windows.".into())
+}
+
+fn delete_token() {
+    let target = credential_target();
+    unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
+}
+
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(Some(0)).collect()
+}
+
+unsafe fn read_wide(value: Wide) -> String {
+    if value.is_null() {
+        return String::new();
+    }
+    let mut len = 0;
+    while len < 8192 && *value.add(len) != 0 {
+        len += 1;
+    }
+    String::from_utf16_lossy(std::slice::from_raw_parts(value, len))
+}
+
+fn close_native() {
+    unsafe { heard_discord_stop() };
+}
+
+fn sync_token(state: &mut SocialState) -> Result<(), String> {
+    if unsafe { heard_discord_token_revoked() } && state.saved_token.take().is_some() {
+        delete_token();
+    }
+    let token = unsafe { read_wide(heard_discord_refresh_token()) };
+    if !token.is_empty() && state.saved_token.as_deref() != Some(token.as_str()) {
+        save_token(&token)?;
+        state.saved_token = Some(token);
+    }
+    Ok(())
+}
+
+fn native_error() -> Option<String> {
+    let error = unsafe { read_wide(heard_discord_error()) };
+    (!error.is_empty()).then_some(error)
 }
 
 #[tauri::command]
 pub(crate) async fn discord_presence(
     app: tauri::AppHandle,
-    app_id: String,
+    application_id: String,
+    enabled: bool,
+    interactive: Option<bool>,
     song: Option<Song>,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let connection = app.state::<Connection>();
-        let mut slot = connection.lock().map_err(|_| "Discord indisponível.")?;
-        if song.is_none() || slot.as_ref().is_some_and(|(id, _)| id != &app_id) {
-            if let Some((_, mut client)) = slot.take() {
-                let _ = client.clear_activity();
-                let _ = client.close();
-            }
+) -> Result<String, String> {
+    let state = app.state::<Connection>();
+    let mut state = state.lock().map_err(|_| "Discord indisponível.")?;
+
+    if !enabled {
+        if state.started {
+            close_native();
         }
-        let Some(song) = song else { return Ok(()) };
-        if !(17..=20).contains(&app_id.len()) || !app_id.bytes().all(|c| c.is_ascii_digit()) {
-            return Err("Application ID inválido.".to_owned());
+        state.started = false;
+        state.enabled = false;
+        state.auth_halted = false;
+        state.has_song = false;
+        state.application_id.clear();
+        state.saved_token = None;
+        delete_token();
+        return Ok("Presença Discord desativada e autorização removida.".into());
+    }
+
+    if !(17..=20).contains(&application_id.len())
+        || !application_id.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err("Application ID inválido.".into());
+    }
+
+    let manual = interactive.unwrap_or(false);
+    let mut changed = false;
+    if let Some(song) = song {
+        let title = wide(&song.title);
+        let artist = wide(&song.artist);
+        let album = wide(&song.album);
+        let cover = wide(
+            song.cover
+                .as_deref()
+                .filter(|url| url.starts_with("https://") && url.len() < 2048)
+                .unwrap_or(""),
+        );
+        unsafe {
+            heard_discord_set_activity(
+                title.as_ptr(),
+                artist.as_ptr(),
+                album.as_ptr(),
+                cover.as_ptr(),
+                song.start,
+                song.end,
+            );
         }
-        if slot.is_none() {
-            let mut client = DiscordIpcClient::new(&app_id);
-            client
-                .connect()
-                .map_err(|_| "Abra o Discord para compartilhar a faixa.")?;
-            *slot = Some((app_id, client));
-        }
-        let mut presence = activity::Activity::new()
-            .activity_type(activity::ActivityType::Listening)
-            .details(label(&song.title));
-        let byline = [song.artist.as_str(), song.album.as_str()]
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        if !byline.is_empty() {
-            presence = presence.state(label(&byline));
-        }
-        if song.start > 0 && song.end > song.start {
-            presence =
-                presence.timestamps(activity::Timestamps::new().start(song.start).end(song.end));
-        }
-        if let Some(url) = song
-            .cover
-            .as_deref()
-            .filter(|u| u.starts_with("https://") && u.len() < 2048)
-        {
-            let mut assets = activity::Assets::new().large_image(url);
-            if !song.album.is_empty() {
-                assets = assets.large_text(label(&song.album));
-            }
-            presence = presence.assets(assets);
-        }
-        if let Some((_, client)) = slot.as_mut() {
-            if client.set_activity(presence).is_err() {
-                *slot = None;
-                return Err(
-                    "Discord recusou a atividade. Confira o Application ID e a conexão.".to_owned(),
+        state.has_song = true;
+        changed = true;
+    } else {
+        state.has_song = false;
+        if state.started {
+            let empty = wide("");
+            unsafe {
+                heard_discord_set_activity(
+                    empty.as_ptr(),
+                    empty.as_ptr(),
+                    empty.as_ptr(),
+                    empty.as_ptr(),
+                    0,
+                    0,
                 );
             }
         }
-        Ok(())
+    }
+
+    if state.started
+        && (state.application_id != application_id
+            || (manual && (!unsafe { heard_discord_ready() } || native_error().is_some())))
+    {
+        close_native();
+        state.started = false;
+    }
+    if manual {
+        state.auth_halted = false;
+    }
+
+    let saved = if state.started {
+        state.saved_token.clone()
+    } else {
+        let loaded = read_token();
+        state.saved_token = loaded.clone();
+        loaded
+    };
+    if !state.started && (!state.auth_halted || manual) {
+        let token = wide(saved.as_deref().unwrap_or(""));
+        let app_id = wide(&application_id);
+        unsafe { heard_discord_start(app_id.as_ptr(), token.as_ptr(), manual) };
+        state.started = true;
+        state.application_id.clone_from(&application_id);
+    }
+    state.enabled = true;
+    if state.started {
+        unsafe { heard_discord_poll() };
+        sync_token(&mut state)?;
+    }
+    if let Some(error) = native_error() {
+        state.started = false;
+        state.auth_halted = true;
+        return Err(error);
+    }
+    if unsafe { heard_discord_ready() } {
+        return Ok(if changed {
+            "Presença enviada pelo Discord Social SDK."
+        } else {
+            "Discord conectado. Aguardando reprodução."
+        }
+        .into());
+    }
+    if state.started && saved.is_none() {
+        return Ok("Aguardando autorização Discord…".into());
+    }
+    Ok("Aguardando conexão Discord…".into())
+}
+
+pub(crate) fn poll(connection: &Connection) {
+    if let Ok(mut state) = connection.lock() {
+        if !state.enabled || !state.started {
+            return;
+        }
+        unsafe { heard_discord_poll() };
+        if sync_token(&mut state).is_err() {
+            state.started = false;
+            state.enabled = false;
+        } else if native_error().is_some() {
+            state.started = false;
+            state.auth_halted = true;
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn discord_status(app: tauri::AppHandle) -> Result<DiscordStatus, String> {
+    let state = app.state::<Connection>();
+    let state = state.lock().map_err(|_| "Discord indisponível.")?;
+    if let Some(error) = native_error() {
+        return Ok(DiscordStatus {
+            connected: false,
+            message: error.clone(),
+            error: Some(error),
+        });
+    }
+    if unsafe { heard_discord_ready() } {
+        return Ok(DiscordStatus {
+            connected: true,
+            message: if state.has_song {
+                "Presença enviada pelo Discord Social SDK."
+            } else {
+                "Discord conectado. Aguardando reprodução."
+            }
+            .into(),
+            error: None,
+        });
+    }
+    if state.started {
+        return Ok(DiscordStatus {
+            connected: false,
+            message: "Aguardando autorização ou conexão Discord…".into(),
+            error: None,
+        });
+    }
+    Ok(DiscordStatus {
+        connected: false,
+        message: "Discord desconectado.".into(),
+        error: None,
     })
-    .await
-    .map_err(|_| "Não foi possível acessar o Discord.".to_owned())?
 }
 
 pub(crate) fn close(connection: &Connection) {
-    if let Ok(mut slot) = connection.lock() {
-        if let Some((_, mut client)) = slot.take() {
-            let _ = client.clear_activity();
-            let _ = client.close();
+    if let Ok(mut state) = connection.lock() {
+        if state.started {
+            close_native();
         }
+        state.started = false;
+        state.enabled = false;
+        state.auth_halted = false;
+        state.has_song = false;
+        state.saved_token = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_wide, wide};
+
+    #[test]
+    fn wide_round_trip_preserves_utf16_and_terminates() {
+        let encoded = wide("Heard Música 🎵");
+        assert_eq!(encoded.last().copied(), Some(0));
+        assert_eq!(unsafe { read_wide(encoded.as_ptr()) }, "Heard Música 🎵");
     }
 }

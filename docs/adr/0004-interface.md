@@ -1,3 +1,5 @@
-# 0004 — Uma linguagem para todas as telas
+# 0004 — Uma linguagem translúcida para todas as telas
 
-Inter Variable (OFL) e Phosphor (MIT), distribuídos pelo app. A aparência usa a capa como elemento principal, superfícies opacas, tipografia hierárquica e ícones preenchidos na seleção. As mesmas cores semânticas governam os temas claro e escuro, a navegação compacta e a de desktop. O fundo de Tocando agora usa a imagem da faixa e pode ser desligado.
+Inter Variable (OFL) e Phosphor (MIT), distribuídos pelo app. A aparência prioriza a capa como elemento principal, superfícies translúcidas em vidro fosco (`backdrop-filter`), controles flutuantes (barra lateral retrátil, barra de busca e cápsula do reprodutor) e tipografia hierárquica com ícones preenchidos na seleção.
+
+As mesmas variáveis semânticas governam os temas claro e escuro, a navegação compacta no celular e a de desktop. Um brilho ambiente sutil acompanha a cor predominante da capa em execução, enquanto **Tocando agora** usa uma grade animada extraída da capa (`MeshBackdrop`) sobre base escura legível, com opção de desativar nos ajustes.

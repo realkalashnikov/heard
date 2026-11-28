@@ -2,7 +2,7 @@
 
 ## Discord no Windows
 
-Crie uma aplicação em <https://discord.com/developers/applications> e copie seu **Application ID**. Abra o Heard no Windows, vá a **Ajustes → Discord**, cole o ID e ative a presença. O Discord desktop precisa estar aberto. O ID é salvo no dispositivo; a presença é apagada ao pausar, parar ou fechar o app. Não publique um ID de aplicação de terceiros sem autorização.
+O Heard usa o Discord Social SDK com OAuth2 (PKCE) no Windows e salva apenas o refresh token no Cofre do Windows (`Heard.DiscordSocial.RefreshToken`). Para usar um **Application ID** próprio, habilite **Public Client** na aba **OAuth2** do <https://discord.com/developers/applications> e adicione o redirect `http://127.0.0.1/callback`. Em **Ajustes → Discord**, cole o ID e clique em **Conectar Discord**. A presença é apagada ao pausar, parar ou fechar o app, e a autorização pode ser revogada em **Desconectar e remover autorização**. Não publique um ID de aplicação de terceiros sem autorização.
 
 ## Controles do sistema
 
