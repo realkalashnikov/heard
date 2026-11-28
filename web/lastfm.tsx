@@ -147,6 +147,9 @@ export function useLastfm(
 
 type LastfmState = ReturnType<typeof useLastfm>;
 type Row = {
+	image?: { size: string; "#text": string }[];
+	date?: { uts: string };
+	"@attr"?: { nowplaying?: string };
 	name?: string;
 	artist?: { "#text"?: string; name?: string };
 	playcount?: string;
@@ -189,13 +192,17 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 		null,
 	);
 	const [view, setView] = useState<string>(views[0][0]);
+	const [profile, setProfile] = useState<ProfileResult["user"]>();
 	const [period, setPeriod] = useState("1month");
 	const [rows, setRows] = useState<Row[]>([]);
 	const [version, refresh] = useState(0);
 	const [statusCheck, retryStatus] = useState(0);
 	useEffect(() => {
 		let active = true;
-		if (statusCheck > 0) { setAvailable(null); setMessage(""); }
+		if (statusCheck > 0) {
+			setAvailable(null);
+			setMessage("");
+		}
 		void fm<{ configured: boolean }>({ action: "status" })
 			.then((data) => {
 				if (active) setAvailable(data.configured);
@@ -211,6 +218,7 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 		if (!account) return;
 		let current = true;
 		setRows([]);
+		setProfile(undefined);
 		setMessage(version ? "Atualizando o perfil…" : "Consultando o perfil…");
 		void fm<{ data: ProfileResult }>(
 			{ action: "read", method: view, period },
@@ -219,10 +227,8 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 			.then(({ data }) => {
 				if (!current) return;
 				if (data.user) {
-					const u = data.user;
-					setMessage(
-						`${u.playcount} scrobbles · ${u.artist_count} artistas · ${u.album_count} álbuns · ${u.track_count} faixas`,
-					);
+					setProfile(data.user);
+					setMessage("");
 					return;
 				}
 				const result =
@@ -283,10 +289,11 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 		}
 	}
 	return (
-		<section className="settings-card">
-			<div className="settings-card-head">
+		<section aria-label="Last.fm">
+			<div className="fm-head">
 				<div>
-					<h3>Last.fm</h3>
+					<span className="kicker">LAST.FM</span>
+					<h1>Sua escuta</h1>
 					{!account ? (
 						<p>
 							Envie scrobbles e consulte seu histórico ao autorizar sua conta.
@@ -346,7 +353,15 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 							A API deste ambiente ainda não recebeu as credenciais do Last.fm.
 						</p>
 					)}
-					{(available === false || (available === null && message)) && <button type="button" className="pill" onClick={() => retryStatus(n => n + 1)}>Verificar conexão novamente</button>}
+					{(available === false || (available === null && message)) && (
+						<button
+							type="button"
+							className="pill"
+							onClick={() => retryStatus((n) => n + 1)}
+						>
+							Verificar conexão novamente
+						</button>
+					)}
 					{grant && (
 						<div className="connection-actions">
 							<a
@@ -378,46 +393,118 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 				</>
 			) : (
 				<>
-					<div className="connection-filters">
-						<label>
-							Exibir
-							<select
-								className="select-field"
-								value={view}
-								onChange={(e) => setView(e.target.value)}
+					<nav className="fm-views" aria-label="Seções do Last.fm">
+						{views.slice(0, 3).map(([id, name]) => (
+							<button
+								key={id}
+								type="button"
+								aria-current={id === view ? "page" : undefined}
+								onClick={() => setView(id)}
 							>
-								{views.map(([id, name]) => (
-									<option key={id} value={id}>
-										{name}
-									</option>
-								))}
-							</select>
-						</label>
-						{view.startsWith("user.getTop") && (
+								{name}
+							</button>
+						))}
+						<button
+							type="button"
+							aria-current={
+								views.slice(3).some(([id]) => id === view) ? "page" : undefined
+							}
+							onClick={() => setView("user.getTopTracks")}
+						>
+							Rankings
+						</button>
+					</nav>
+					{views.slice(3).some(([id]) => id === view) && (
+						<div className="connection-filters">
 							<label>
-								Período
+								Exibir
 								<select
 									className="select-field"
-									value={period}
-									onChange={(e) => setPeriod(e.target.value)}
+									value={view}
+									onChange={(e) => setView(e.target.value)}
 								>
-									<option value="7day">7 dias</option>
-									<option value="1month">1 mês</option>
-									<option value="3month">3 meses</option>
-									<option value="12month">1 ano</option>
-									<option value="overall">Todo o histórico</option>
+									{views.slice(3).map(([id, name]) => (
+										<option key={id} value={id}>
+											{name}
+										</option>
+									))}
 								</select>
 							</label>
-						)}
-					</div>
+							{view.startsWith("user.getTop") && (
+								<label>
+									Período
+									<select
+										className="select-field"
+										value={period}
+										onChange={(e) => setPeriod(e.target.value)}
+									>
+										<option value="7day">7 dias</option>
+										<option value="1month">1 mês</option>
+										<option value="3month">3 meses</option>
+										<option value="12month">1 ano</option>
+										<option value="overall">Todo o histórico</option>
+									</select>
+								</label>
+							)}
+						</div>
+					)}
+					{profile && (
+						<dl className="fm-stats">
+							{[
+								[profile.playcount, "Scrobbles"],
+								[profile.artist_count, "Artistas"],
+								[profile.album_count, "Álbuns"],
+								[profile.track_count, "Faixas"],
+							].map(([count, label]) => (
+								<div key={label}>
+									<dt>{label}</dt>
+									<dd>{Number(count).toLocaleString("pt-BR")}</dd>
+								</div>
+							))}
+						</dl>
+					)}
 					{rows.length > 0 && (
-						<ol className="connection-list">
+						<ol className="fm-records">
 							{rows.map((r, i) => (
 								<li key={`${r.name}-${i}`}>
-									<span>
-										{r.name} {r.artist?.["#text"] || r.artist?.name || ""}
+									<span className="fm-cover" aria-hidden="true">
+										{r.image?.find(
+											(img) =>
+												img.size === "medium" &&
+												img["#text"]?.startsWith("https://"),
+										) ? (
+											<img
+												alt=""
+												loading="lazy"
+												src={
+													r.image.find((img) => img.size === "medium")?.[
+														"#text"
+													]
+												}
+											/>
+										) : (
+											i + 1
+										)}
 									</span>
-									{r.playcount && <small>{r.playcount} reproduções</small>}
+									<span className="names">
+										<b>{r.name}</b>
+										<small>{r.artist?.["#text"] || r.artist?.name}</small>
+									</span>
+									<small>
+										{r["@attr"]?.nowplaying === "true"
+											? "Tocando agora"
+											: r.date
+												? new Date(Number(r.date.uts) * 1000).toLocaleString(
+														"pt-BR",
+														{
+															day: "numeric",
+															month: "short",
+															hour: "2-digit",
+															minute: "2-digit",
+														},
+													)
+												: r.playcount && `${r.playcount} reproduções`}
+									</small>
 								</li>
 							))}
 						</ol>

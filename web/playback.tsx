@@ -12,6 +12,7 @@ import { readPreference, remember } from "./library";
 import { prepare, tailMeter, type Transition } from "./transition";
 
 export type Transport = {
+	position(): number;
 	pause(): void;
 	resume(): void;
 	seek(seconds: number): void;
@@ -180,6 +181,7 @@ export function AudioDeck({
 		refreshSponsorRef.current = refreshSegments;
 
 		controls.current = {
+			position: () => audio.currentTime,
 			pause: () => {
 				finishFade();
 				audio.pause();

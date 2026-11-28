@@ -6,11 +6,15 @@ import { backend } from "./music";
 export function Lyrics({
 	track,
 	position,
+	controls,
+	playing,
 	compact = false,
 	onSeek,
 }: {
 	track?: Entry;
 	position: number;
+	controls: React.RefObject<{ position(): number } | null>;
+	playing: boolean;
 	compact?: boolean;
 	onSeek?: (seconds: number) => void;
 }) {
@@ -51,6 +55,34 @@ export function Lyrics({
 		(index, line, i) => (line.time <= position ? i : index),
 		-1,
 	);
+	const words = lines[current]?.words;
+	const pausedAt = playing ? null : position;
+	useEffect(() => {
+		if (!words?.length) return;
+		const nodes =
+			activeLine.current?.querySelectorAll<HTMLElement>(".lyric-word");
+		if (!nodes?.length) return;
+		const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+		let frame = 0;
+		function paint() {
+			const time = pausedAt ?? controls.current?.position() ?? 0;
+			nodes?.forEach((node, index) => {
+				const word = words?.[index];
+				if (!word) return;
+				const fill = Math.max(
+					0,
+					Math.min(1, (time - word.start) / (word.end - word.start)),
+				);
+				node.style.setProperty(
+					"--fill",
+					`${(reduced ? Number(fill > 0) : fill) * 100}%`,
+				);
+			});
+			if (playing) frame = requestAnimationFrame(paint);
+		}
+		paint();
+		return () => cancelAnimationFrame(frame);
+	}, [controls, playing, words, pausedAt]);
 	useEffect(() => {
 		if (current < 0) return;
 		const el = activeLine.current;
@@ -63,7 +95,7 @@ export function Lyrics({
 				top:
 					el.getBoundingClientRect().top -
 					panel.getBoundingClientRect().top -
-					(panel.clientHeight - el.offsetHeight) / 2,
+					panel.clientHeight * 0.16,
 				behavior,
 			});
 		else el?.scrollIntoView({ block: "center", behavior });
@@ -83,21 +115,9 @@ export function Lyrics({
 						>
 							{i === current && line.words?.length
 								? line.words.map((word, index) => {
-										const progress = Math.min(
-											1,
-											Math.max(
-												0,
-												(position - word.start) / (word.end - word.start),
-											),
-										);
 										return (
 											<span key={`${index}:${word.start}`}>
-												<span
-													className="lyric-word"
-													style={{ backgroundSize: `${progress * 100}% 100%` }}
-												>
-													{word.text}
-												</span>{" "}
+												<span className="lyric-word">{word.text}</span>{" "}
 											</span>
 										);
 									})

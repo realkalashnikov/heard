@@ -1059,7 +1059,7 @@ input[type="range"]::-moz-range-thumb {
 .studio .rail { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
 .studio .bar { max-width: 840px; margin-inline: auto; }
 .now .pill { border: 0; background: transparent; }
-.lyric-word { color: transparent; background: linear-gradient(var(--ink), var(--ink)) no-repeat left / 0 100%, #ffffff75; background-clip: text; transition: background-size .18s linear; }
+.lyric-word { color: transparent; background: linear-gradient(90deg,var(--ink) var(--fill,0%), color-mix(in srgb,var(--ink) 48%,transparent) var(--fill,0%)); background-clip: text; }
 .lyric-translation { display: block; font-size: .52em; opacity: .72; margin-top: .35em; }
 .lyric-credit { display: block; margin-top: 1.5rem; }
 .now .now-lyrics-panel { overscroll-behavior: contain; mask-image: linear-gradient(transparent, black 9%, black 91%, transparent); padding-block: 5vh; }
@@ -1691,3 +1691,48 @@ button.lyric-line:hover {
 		transition: none;
 	}
 }
+
+.sheet-handle { position: absolute; left: 50%; translate: -50% 0; width: 48px; height: 4px; border-radius: 4px; background: currentColor; opacity: .35; }
+.now .now-player { width: min(100%, 450px); justify-self: center; align-items: stretch; text-align: start; gap: 14px; }
+.now .now-art-wrap { width: min(100%, 50dvh); align-self: center; }
+.now .now-art-wrap .artwork.large { border-radius: 2.8%; }
+.now .now-meta h1 { font-size: clamp(1.18rem, 1.8vw, 1.65rem); line-height: 1.16; }
+.now .now-meta p { font-size: 1.05rem; margin: 0; }
+.now .now-controls, .now .now-volume { width: 100%; }
+.now .now-timeline { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.now-timeline input { grid-column: 1/-1; grid-row: 1; width: 100%; }
+.now-timeline span:last-child { text-align: end; }
+.now .now-buttons { justify-content: space-evenly; }
+.now .now-play-button { background: transparent; color: var(--ink); }
+.now-buttons .now-play-button svg { font-size: 36px; }
+.now-buttons .icon:not(.ot-toggle) svg { font-size: 28px; }
+.now .now-actions { justify-content: space-between; width: 100%; }
+.now .now-lyrics-panel { padding-block: 10vh 30vh; scroll-padding-block: 10vh; }
+.now .lyric-line { transition: color .35s ease, opacity .4s ease, filter .4s ease, transform .4s ease; padding-block: .38em; }
+.now button.lyric-line:hover { background: transparent; }
+.now .lyrics.compact .lyric-line:not(.sung,:hover,:focus-visible) { filter: blur(1.4px); }
+.fm-page { max-width: 900px; margin: auto; }
+.fm-head, .fm-views { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.fm-head { justify-content: space-between; padding-block: clamp(16px,4vw,46px); }
+.fm-head .kicker { color: var(--accent); }
+.fm-head h1 { margin: .1em 0; }
+.fm-head p { color: var(--soft); margin: 0; }
+.fm-views { gap: clamp(10px,3vw,28px); border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+.fm-views button { font-weight: 650; color: var(--soft); padding: 12px 0; border-radius: 0; border-bottom: 2px solid transparent; }
+.fm-views [aria-current=page] { border-color: var(--accent); color: var(--ink); }
+.fm-records { padding: 0; list-style: none; }
+.fm-records li { display: grid; grid-template-columns: 44px minmax(0,1fr) auto; padding: 8px 0; align-items: center; gap: 14px; }
+.fm-cover { display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; border-radius: 6px; color: var(--soft); background: var(--tint); }
+.fm-cover img { width: 100%; height: 100%; object-fit: cover; }
+.fm-records li>small { color: var(--soft); font-variant-numeric: tabular-nums; }
+.fm-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); gap: 24px; }
+.fm-stats dt { color: var(--soft); }.fm-stats dd { margin: 0; font-size: 2rem; font-weight: 700; }
+.fm-track summary { cursor: pointer; padding-block: 15px; }
+@media (max-width:759px) {
+	.now .with-lyrics .now-player { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 8px 14px; }
+	.now .with-lyrics .now-art-wrap { width: 64px; }
+	.now .with-lyrics .now-controls { grid-column: 1/-1; }
+	.now .now-lyrics-panel { max-height: 50dvh; padding-block: 5vh 18vh; }
+	.mobile-nav button { min-width: 0; flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .now .lyric-line { transition: none; } }

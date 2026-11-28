@@ -66,6 +66,7 @@ const destinations = [
 	{ id: "library", name: "Biblioteca", icon: Books },
 	{ id: "queue", name: "Fila", icon: ListNumbers },
 	{ id: "lyrics", name: "Letras", icon: MicrophoneStage },
+	{ id: "lastfm", name: "Last.fm", icon: Waveform },
 	{ id: "settings", name: "Ajustes", icon: GearSix },
 ] as const;
 
@@ -73,7 +74,7 @@ type Page = (typeof destinations)[number]["id"] | "detail" | "playing";
 
 export function Studio() {
 	const [page, setPage] = useState<Page>(() =>
-		location.hash.startsWith("#lastfm=") ? "settings" : "home",
+		location.hash.startsWith("#lastfm=") ? "lastfm" : "home",
 	);
 	const [beforePlaying, setBeforePlaying] = useState<Page>("home");
 	const [detail, setDetail] = useState<Entry>();
@@ -672,6 +673,7 @@ export function Studio() {
 
 					{page === "lyrics" && (
 						<Lyrics
+							controls={player.controls} playing={playing}
 							track={track}
 							position={player.state.position}
 							onSeek={(sec) => player.controls.current?.seek(sec)}
@@ -689,9 +691,9 @@ export function Studio() {
 										go(beforePlaying === "playing" ? "home" : beforePlaying)
 									}
 								>
-									<CaretDown weight="bold" size={15} /> Voltar
+									<CaretDown weight="bold" size={20} /> Voltar
 								</button>
-								<span className="kicker">TOCANDO AGORA</span>
+								<span className="sheet-handle" aria-hidden="true" />
 								<button
 									type="button"
 									className="pill now-lyrics-toggle"
@@ -734,7 +736,7 @@ export function Studio() {
 													player.controls.current?.seek(Number(e.target.value))
 												}
 											/>
-											<span>{clock(duration)}</span>
+												<span>−{clock(duration-player.state.position)}</span>
 										</label>
 
 										<div className="buttons now-buttons">
@@ -862,6 +864,7 @@ export function Studio() {
 								{nowLyrics && (
 									<div className="now-lyrics-panel">
 										<Lyrics
+											controls={player.controls} playing={playing}
 											compact
 											track={track}
 											position={player.state.position}
@@ -871,18 +874,21 @@ export function Studio() {
 								)}
 							</div>
 
-							{lastfm.account && track?.artist && (
-								<div className="now-lastfm">
+						</section>
+					)}
+					{page === 'lastfm' && <div className="fm-page">
+						<LastfmSettings integration={lastfm} />
+						{lastfm.account && track?.artist && (
+								<details className="fm-track"><summary>Sobre a faixa · {track.title}</summary>
 									<LastfmTrack
 										key={track.id}
 										account={lastfm.account}
 										track={track}
 										search={exploreTerm}
 									/>
-								</div>
+								</details>
 							)}
-						</section>
-					)}
+					</div>}
 
 					{page === "settings" && (
 						<div className="settings-page">
@@ -975,7 +981,7 @@ export function Studio() {
 								</div>
 							</section>
 
-							<LastfmSettings integration={lastfm} />
+							<button type="button" className="text-link" onClick={()=>go('lastfm')}>Abrir Last.fm</button>
 							<DiscordSettings presence={discord} />
 						</div>
 					)}
@@ -1140,7 +1146,7 @@ export function Studio() {
 			<nav className="mobile-nav" aria-label="Navegação móvel">
 				{destinations
 					.filter((x) =>
-						["home", "search", "library", "queue", "lyrics"].includes(x.id),
+						["home", "search", "library", "queue", "lyrics", "lastfm"].includes(x.id),
 					)
 					.map((item) => navButton(item, true))}
 			</nav>
