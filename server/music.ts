@@ -170,13 +170,135 @@ export async function catalogResponse(url: URL): Promise<Response> {
   catch { if (cache.get(key) === saved) cache.delete(key); return Response.json({ error: 'YouTube Music indisponível. Tente novamente.' }, { status: 502 }); }
 }
 
-async function recommendations(seed:string):Promise<Entry[]> {
+function normalizeSongKey(title: string, artist: string) {
+	const clean = (value: string) =>
+		value
+			.toLowerCase()
+			.replace(/\s*[([][^)\]]*(?:official|audio|video|lyric|remaster|hd|4k|ao vivo|live|feat\.|ft\.)[^)\]]*[)\]]/gi, "")
+			.replace(/[^\p{L}\p{N}]+/gu, " ")
+			.trim();
+	return `${clean(title)}::${clean(artist.split(/[,&•]/)[0] || "")}`;
+}
+
+function diversifyArtists(entries: Entry[]): Entry[] {
+	const pool = [...entries];
+	const result: Entry[] = [];
+	let lastArtist = "";
+	let streak = 0;
+	while (pool.length > 0) {
+		const pickIdx =
+			streak >= 1
+				? pool.findIndex(
+						(item) =>
+							(item.artist || "").toLowerCase().split(/[,&]/)[0].trim() !==
+							lastArtist,
+					)
+				: 0;
+		const idx = pickIdx >= 0 ? pickIdx : 0;
+		const [chosen] = pool.splice(idx, 1);
+		const primary = (chosen.artist || "").toLowerCase().split(/[,&]/)[0].trim();
+		streak = primary && primary === lastArtist ? streak + 1 : 1;
+		lastArtist = primary;
+		result.push(chosen);
+	}
+	return result;
+}
+
+async function recommendations(seed: string): Promise<Entry[]> {
 	const yt = await getClient();
-	const panel = await yt.music.getUpNext(seed);
-	const seen = new Set([seed]);
-	return panel.contents.filterType(YTNodes.PlaylistPanelVideo).flatMap(row=>{
-		if (!/^[\w-]{11}$/.test(row.video_id) || seen.has(row.video_id)) return [];
-		seen.add(row.video_id);
-		return [{id:row.video_id,kind:'song',source:'youtube',title:row.title.toString(),artist:row.artists?.map(a=>a.name).join(', ') || row.author,album:row.album?.name,cover:upgradeCoverUrl(row.thumbnail.at(-1)?.url, 544),seconds:row.duration?.seconds || 0} satisfies Entry];
-	}).slice(0,16);
+	const seenIds = new Set([seed]);
+	const seenSongs = new Set<string>();
+	const collected: Entry[] = [];
+
+	const pushEntry = (entry: Entry) => {
+		if (!/^[\w-]{11}$/.test(entry.id) || seenIds.has(entry.id)) return;
+		const songKey = normalizeSongKey(entry.title, entry.artist);
+		if (songKey.length > 3 && seenSongs.has(songKey)) return;
+		seenIds.add(entry.id);
+		if (songKey.length > 3) seenSongs.add(songKey);
+		collected.push(entry);
+	};
+
+	let seedArtist = "";
+	try {
+		const panel = await yt.music.getUpNext(seed);
+		for (const row of panel.contents.filterType(YTNodes.PlaylistPanelVideo)) {
+			const artist = row.artists?.map((a) => a.name).join(", ") || row.author;
+			if (row.video_id === seed) {
+				seedArtist = artist;
+				const key = normalizeSongKey(row.title.toString(), artist);
+				if (key.length > 3) seenSongs.add(key);
+				continue;
+			}
+			pushEntry({
+				id: row.video_id,
+				kind: "song",
+				source: "youtube",
+				title: row.title.toString(),
+				artist,
+				album: row.album?.name,
+				cover: upgradeCoverUrl(row.thumbnail.at(-1)?.url, 544),
+				seconds: row.duration?.seconds || 0,
+			});
+		}
+	} catch {
+		/* Fall through to secondary recommendation source. */
+	}
+
+	if (collected.length < 10) {
+		try {
+			const related = await yt.music.getRelated(seed);
+			const sections =
+				related && "contents" in related && Array.isArray(related.contents)
+					? related.contents
+					: [];
+			for (const shelf of sections) {
+				if (!shelf || typeof shelf !== "object" || !("contents" in shelf)) continue;
+				const items = (shelf as { contents?: unknown[] }).contents ?? [];
+				for (const item of items) {
+					if (item && typeof item === "object" && "is" in item && typeof item.is === "function") {
+						if (item.is(YTNodes.MusicResponsiveListItem)) {
+							const mapped = entry(item as MusicRow, "song");
+							if (mapped) pushEntry(mapped);
+						} else if (item.is(YTNodes.MusicTwoRowItem)) {
+							const row = item as InstanceType<typeof YTNodes.MusicTwoRowItem>;
+							if (row.item_type === "song" && row.id && /^[\w-]{11}$/.test(row.id)) {
+								pushEntry({
+									kind: "song",
+									id: row.id,
+									title: row.title.toString(),
+									artist:
+										row.artists?.map((a) => a.name).join(", ") ||
+										row.author?.name ||
+										row.subtitle?.toString() ||
+										"",
+									seconds: 0,
+									cover: upgradeCoverUrl(
+										row.thumbnail?.at(-1)?.url ?? row.thumbnail?.[0]?.url,
+										544,
+									),
+									source: "youtube",
+								});
+							}
+						}
+					}
+				}
+			}
+		} catch {
+			/* Related tab is optional for some tracks. */
+		}
+	}
+
+	if (collected.length < 8 && seedArtist) {
+		try {
+			const fallback = await musicQuery("song", seedArtist.split(/[,&]/)[0].trim(), false);
+			for (const entry of fallback) {
+				if (entry.kind === "song") pushEntry(entry);
+			}
+		} catch {
+			/* Ignore fallback errors. */
+		}
+	}
+
+	return diversifyArtists(collected).slice(0, 18);
 }

@@ -15,6 +15,8 @@ export type LyricsResult = {
 	lines: LyricLine[];
 	plain?: string;
 	sourceLang?: string;
+	writers?: string[];
+	copyright?: string;
 };
 
 export type LyricPrefs = {
@@ -260,12 +262,41 @@ export function parseLrc(text: string): LyricLine[] {
 		.sort((a, b) => a.time - b.time);
 }
 
+export function parseWriters(raw?: string): string[] {
+	if (!raw) return [];
+	const cleaned = raw
+		.replace(/^writer(?:\(s\)|s)?\s*:\s*/i, "")
+		.replace(/\s*\r?\n.*$/s, "")
+		.trim();
+	if (!cleaned) return [];
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const part of cleaned.split(/\s*[,;/]\s*|\s+&\s+/)) {
+		const name = part.trim();
+		if (!name || name.length > 80) continue;
+		const key = name.toLowerCase();
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(name);
+	}
+	return out;
+}
+
 export function bestLyrics(results: (LyricsResult | null)[]) {
 	const found = results.filter((r): r is LyricsResult => Boolean(r));
-	return (
+	const picked =
 		found.find((r) => r.lines.some((line) => line.words?.length)) ??
 		found.find((r) => r.lines.length) ??
 		found.find((r) => r.plain) ??
-		null
-	);
+		null;
+	if (!picked) return null;
+	const writers =
+		picked.writers?.length
+			? picked.writers
+			: found.find((r) => r.writers?.length)?.writers;
+	const copyright =
+		picked.copyright || found.find((r) => r.copyright)?.copyright;
+	return writers || copyright
+		? { ...picked, ...(writers ? { writers } : {}), ...(copyright ? { copyright } : {}) }
+		: picked;
 }

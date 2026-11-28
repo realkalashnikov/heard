@@ -1,7 +1,8 @@
 {
-  "bundle": {
-    "resources": {
-      "resources/discord_partner_sdk.dll": "discord_partner_sdk.dll"
-    }
-  }
+	"bundle": {
+		"targets": ["nsis"],
+		"resources": {
+			"resources/discord_partner_sdk.dll": "discord_partner_sdk.dll"
+		}
+	}
 }

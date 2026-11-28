@@ -57,6 +57,7 @@ export function useDiscord(
 	const [connected, setConnected] = useState(false);
 	const [user, setUser] = useState<DiscordUser | null>(null);
 	const [message, setMessage] = useState("");
+	const [failed, setFailed] = useState(false);
 	const [request, setRequest] = useState({ id: 0, interactive: false });
 	const sessionStart = useRef(Date.now());
 	const previous = useRef({
@@ -147,6 +148,7 @@ export function useDiscord(
 					if (revision === version.current) setMessage(reply);
 				} catch (error) {
 					if (revision === version.current) {
+						setFailed(true);
 						setConnected(false);
 						setUser(null);
 						setMessage(String(error));
@@ -180,6 +182,7 @@ export function useDiscord(
 				const status = await invoke<DiscordStatus>("discord_status");
 				if (!active) return;
 				setConnected(status.connected);
+				setFailed(Boolean(status.error));
 				setUser(status.user ?? null);
 				if (status.error || status.message) {
 					setMessage(status.error || status.message);
@@ -206,6 +209,7 @@ export function useDiscord(
 			setUser(null);
 		}
 		setMessage("");
+		setFailed(false);
 		setRequest((current) => ({
 			id: current.id + 1,
 			interactive: nextEnabled,
@@ -227,10 +231,14 @@ export function useDiscord(
 		user,
 		scopes,
 		message,
+		failed,
 		configure,
 		toggleScope,
-		refresh: () => {
-			setMessage("");
+		reauthorize: () => {
+			setConnected(false);
+			setUser(null);
+			setFailed(false);
+			setMessage("Aguardando autorização no Discord…");
 			setRequest((current) => ({ id: current.id + 1, interactive: true }));
 		},
 	};
@@ -269,7 +277,7 @@ export function DiscordSettings({
 										: "Conectado"
 									: windows
 										? presence.enabled
-											? "Conectando…"
+											? presence.failed ? "Não conectado" : "Conectando…"
 											: "Desconectado"
 										: "App Windows"}
 							</span>
@@ -300,9 +308,9 @@ export function DiscordSettings({
 								<button
 									type="button"
 									className="pill"
-									onClick={presence.refresh}
+									onClick={presence.reauthorize}
 								>
-									Reconectar
+									Autorizar novamente
 								</button>
 								<button
 									type="button"

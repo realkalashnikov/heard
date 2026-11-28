@@ -16,7 +16,7 @@ std::wstring refreshToken, accessToken, pendingError, committedToken;
 std::wstring title, artist, album, cover, userProfile;
 int64_t started = 0, ends = 0;
 bool ready = false, refreshing = false, active = false;
-bool interactiveAuth = false, retriedClose = false, tokenRevoked = false;
+bool retriedClose = false, tokenRevoked = false;
 
 bool ensureSdkLoaded() {
   if (GetModuleHandleW(L"discord_partner_sdk.dll") || LoadLibraryW(L"discord_partner_sdk.dll")) {
@@ -122,12 +122,7 @@ void refresh(uint64_t current) {
         committedToken.clear();
         accessToken.clear();
         tokenRevoked = true;
-        if (interactiveAuth) {
-          interactiveAuth = false;
-          authorize(current);
-        } else {
-          fail(L"Autorização Discord expirada ou revogada. Clique em Reconectar.");
-        }
+        fail(L"Autorização expirada ou revogada. Clique em Autorizar novamente.");
       } else {
         fail(L"Falha temporária ao renovar Discord. A autorização foi preservada.");
       }
@@ -213,9 +208,8 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
   refreshing = false;
   retriedClose = false;
   tokenRevoked = false;
-  interactiveAuth = interactive;
   active = true;
-  refreshToken = savedToken ? savedToken : L"";
+  refreshToken = !interactive && savedToken ? savedToken : L"";
   committedToken = refreshToken;
   accessToken.clear();
   client = std::make_unique<discordpp::Client>();
@@ -241,7 +235,7 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
         retriedClose = true;
         refresh(current);
       } else {
-        fail(L"Conexão Discord encerrada. Clique em Reconectar.");
+        fail(L"Conexão Discord encerrada. Clique em Autorizar novamente.");
       }
     } else if (error == discordpp::Client::Error::ConnectionFailed ||
                error == discordpp::Client::Error::ConnectionCanceled) {
@@ -249,10 +243,10 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
     }
   });
   client->SetTokenExpirationCallback([current] { refresh(current); });
-  if (!refreshToken.empty()) {
-    refresh(current);
-  } else if (interactive) {
+  if (interactive) {
     authorize(current);
+  } else if (!refreshToken.empty()) {
+    refresh(current);
   } else {
     fail(L"Autorize o Discord em Ajustes para exibir sua presença.");
   }
@@ -263,7 +257,6 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_stop() {
   active = false;
   ready = false;
   refreshing = false;
-  interactiveAuth = false;
   retriedClose = false;
   tokenRevoked = false;
   title.clear();

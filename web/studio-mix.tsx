@@ -99,6 +99,9 @@ export function TransitionStudio({
 	const [profileB, setProfileB] = useState<TrackProfile | null>(null);
 	const [analyzingA, setAnalyzingA] = useState(false);
 	const [analyzingB, setAnalyzingB] = useState(false);
+	const [errorA, setErrorA] = useState(false);
+	const [errorB, setErrorB] = useState(false);
+	const [canvasSize, setCanvasSize] = useState(0);
 	const [aiPlan, setAiPlan] = useState<MixPlan | null>(null);
 
 	const [style, setStyle] = useState<MixStyle>("bass_swap");
@@ -139,14 +142,19 @@ export function TransitionStudio({
 	useEffect(() => {
 		let active = true;
 		setProfileA(null);
+		setErrorA(false);
 		if (!trackA) return;
 		setAnalyzingA(true);
 		void analyzeEntry(trackA)
 			.then((prof) => {
-				if (active) setProfileA(prof);
+				if (!active) return;
+				setProfileA(prof);
+				setErrorA(!prof);
 			})
 			.catch(() => {
-				if (active) setProfileA(null);
+				if (!active) return;
+				setProfileA(null);
+				setErrorA(true);
 			})
 			.finally(() => {
 				if (active) setAnalyzingA(false);
@@ -160,14 +168,19 @@ export function TransitionStudio({
 	useEffect(() => {
 		let active = true;
 		setProfileB(null);
+		setErrorB(false);
 		if (!trackB) return;
 		setAnalyzingB(true);
 		void analyzeEntry(trackB)
 			.then((prof) => {
-				if (active) setProfileB(prof);
+				if (!active) return;
+				setProfileB(prof);
+				setErrorB(!prof);
 			})
 			.catch(() => {
-				if (active) setProfileB(null);
+				if (!active) return;
+				setProfileB(null);
+				setErrorB(true);
 			})
 			.finally(() => {
 				if (active) setAnalyzingB(false);
@@ -368,42 +381,85 @@ export function TransitionStudio({
 		}
 	}
 
+	// Redraw waveform cleanly whenever container resizes
+	useEffect(() => {
+		const canvas = canvasRef.current;
+		if (!canvas || typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver((entries) => {
+			const w = Math.round(entries[0]?.contentRect.width ?? 0);
+			if (w > 0) setCanvasSize(w);
+		});
+		ro.observe(canvas);
+		return () => ro.disconnect();
+	}, []);
+
 	// Render Dual Waveform Canvas
+	// biome-ignore lint/correctness/useExhaustiveDependencies: canvasSize triggers crisp redraw on resize
 	useEffect(() => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
 		const dpr = Math.min(window.devicePixelRatio || 1, 2);
 		const rect = canvas.getBoundingClientRect();
-		const width = Math.max(320, Math.round(rect.width));
-		const height = 196;
+		const width = Math.max(280, Math.round(rect.width));
+		const height = 204;
 		canvas.width = width * dpr;
 		canvas.height = height * dpr;
 		const ctx = canvas.getContext("2d");
 		if (!ctx) return;
 		ctx.scale(dpr, dpr);
 
-		const styleVars = getComputedStyle(document.documentElement);
-		const accent = styleVars.getPropertyValue("--accent").trim() || "#c6362f";
-		const ink = styleVars.getPropertyValue("--ink").trim() || "#f7f4f8";
-		const soft = styleVars.getPropertyValue("--soft").trim() || "#999";
+		const readColor = (cssExpr: string, fallback: string) => {
+			const probe = document.createElement("span");
+			probe.style.color = cssExpr;
+			probe.style.display = "none";
+			canvas.parentElement?.appendChild(probe);
+			const resolved = getComputedStyle(probe).color || fallback;
+			probe.remove();
+			return resolved;
+		};
+
+		const accent = readColor("var(--accent)", "#f06292");
+		const ink = readColor("var(--ink)", "#f5f5f7");
+		const soft = readColor("var(--soft)", "rgba(255,255,255,0.62)");
 
 		ctx.clearRect(0, 0, width, height);
 
-		const laneH = 74;
-		const topY = 20;
-		const botY = 108;
+		const padX = 12;
+		const innerW = width - padX * 2;
+		const laneH = 70;
+		const topY = 26;
+		const botY = 118;
+
+		// Subtle center divider between decks
+		ctx.save();
+		ctx.globalAlpha = 0.12;
+		ctx.fillStyle = ink;
+		ctx.fillRect(padX, 102, innerW, 1);
+		ctx.restore();
 
 		// Overlap region on Deck A (top)
-		const aEndX = ((SLICE_SEC - cueOut) / SLICE_SEC) * width;
-		const aStartX = Math.max(0, ((SLICE_SEC - cueOut - overlap) / SLICE_SEC) * width);
-		ctx.fillStyle = `${accent}26`;
-		ctx.fillRect(aStartX, topY - 4, Math.max(2, aEndX - aStartX), laneH + 8);
+		const aEndX = padX + ((SLICE_SEC - cueOut) / SLICE_SEC) * innerW;
+		const aStartX = Math.max(
+			padX,
+			padX + ((SLICE_SEC - cueOut - overlap) / SLICE_SEC) * innerW,
+		);
+		ctx.save();
+		ctx.globalAlpha = 0.16;
+		ctx.fillStyle = accent;
+		ctx.beginPath();
+		ctx.roundRect(aStartX, topY - 4, Math.max(4, aEndX - aStartX), laneH + 8, 8);
+		ctx.fill();
 
 		// Overlap region on Deck B (bottom)
-		const bStartX = (cueIn / SLICE_SEC) * width;
-		const bEndX = Math.min(width, ((cueIn + overlap) / SLICE_SEC) * width);
-		ctx.fillStyle = `${accent}26`;
-		ctx.fillRect(bStartX, botY - 4, Math.max(2, bEndX - bStartX), laneH + 8);
+		const bStartX = padX + (cueIn / SLICE_SEC) * innerW;
+		const bEndX = Math.min(
+			padX + innerW,
+			padX + ((cueIn + overlap) / SLICE_SEC) * innerW,
+		);
+		ctx.beginPath();
+		ctx.roundRect(bStartX, botY - 4, Math.max(4, bEndX - bStartX), laneH + 8, 8);
+		ctx.fill();
+		ctx.restore();
 
 		const drawWave = (
 			wave: number[] | undefined,
@@ -413,18 +469,24 @@ export function TransitionStudio({
 			label: string,
 		) => {
 			ctx.fillStyle = soft;
-			ctx.font = "600 11px Inter Variable, system-ui, sans-serif";
-			ctx.fillText(label, 8, y - 6);
+			ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Inter Variable", sans-serif';
+			ctx.fillText(label, padX, y - 8);
 
-			const bars = wave?.length ? wave : Array.from({ length: 120 }, () => 0.14);
-			const barW = width / bars.length;
+			const bars = wave?.length ? wave : Array.from({ length: 96 }, (_, idx) => 0.12 + 0.08 * Math.sin(idx * 0.45));
+			const step = innerW / bars.length;
+			const barW = Math.max(2, step - 1.5);
 			const mid = y + laneH / 2;
 			for (let i = 0; i < bars.length; i++) {
-				const x = i * barW;
-				const amp = bars[i] * (laneH * 0.44);
+				const x = padX + i * step;
+				const amp = Math.max(2.5, bars[i] * (laneH * 0.44));
 				const inside = x >= hiStart && x <= hiEnd;
-				ctx.fillStyle = inside ? accent : `${ink}44`;
-				ctx.fillRect(x, mid - amp, Math.max(1.5, barW - 1.2), amp * 2);
+				ctx.save();
+				ctx.fillStyle = inside ? accent : ink;
+				ctx.globalAlpha = inside ? 0.92 : wave?.length ? 0.34 : 0.18;
+				ctx.beginPath();
+				ctx.roundRect(x, mid - amp, barW, amp * 2, 2);
+				ctx.fill();
+				ctx.restore();
 			}
 		};
 
@@ -433,7 +495,7 @@ export function TransitionStudio({
 			topY,
 			aStartX,
 			aEndX,
-			`Deck A · últimos ${SLICE_SEC}s (Cue saída -${cueOut.toFixed(1)}s)`,
+			`Deck A · últimos ${SLICE_SEC}s (Cue saída −${cueOut.toFixed(1)}s)`,
 		);
 		drawWave(
 			profileB?.headWave,
@@ -455,15 +517,15 @@ export function TransitionStudio({
 
 		// Playhead
 		if (playhead !== null) {
-			const px = (playhead / SLICE_SEC) * width;
+			const px = padX + (playhead / SLICE_SEC) * innerW;
 			ctx.strokeStyle = ink;
 			ctx.lineWidth = 2;
 			ctx.beginPath();
-			ctx.moveTo(px, 6);
-			ctx.lineTo(px, height - 6);
+			ctx.moveTo(px, 8);
+			ctx.lineTo(px, height - 8);
 			ctx.stroke();
 		}
-	}, [profileA, profileB, cueOut, cueIn, overlap, playhead]);
+	}, [profileA, profileB, cueOut, cueIn, overlap, playhead, canvasSize]);
 
 	function updateCueFromPointer(clientX: number, lane: "a" | "b") {
 		const canvas = canvasRef.current;
@@ -573,6 +635,7 @@ export function TransitionStudio({
 					const entry = slot === "a" ? trackA : trackB;
 					const prof = slot === "a" ? profileA : profileB;
 					const busy = slot === "a" ? analyzingA : analyzingB;
+					const failed = slot === "a" ? errorA : errorB;
 					const bpm = prof
 						? Math.round(slot === "a" ? prof.tail.bpm : prof.head.bpm)
 						: null;
@@ -622,6 +685,11 @@ export function TransitionStudio({
 													Pulso {beatConf}%
 												</span>
 											</>
+										)}
+										{!busy && failed && entry && (
+											<span className="mix-badge mix-badge-warn">
+												Áudio sem análise automática · ajuste manual disponível
+											</span>
 										)}
 									</div>
 								</div>

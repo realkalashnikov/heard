@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	ArrowRight,
@@ -16,11 +17,18 @@ import {
 	upgradeCoverUrl,
 } from "../packages/core/src/catalog";
 
+const rawApiOrigin = import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") || "";
+// Never bake a local dev server URL from .env.local into production/Tauri builds.
+const configuredApiOrigin =
+	import.meta.env.PROD &&
+	/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawApiOrigin)
+		? ""
+		: rawApiOrigin;
+
 export const hosted =
-	import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") ||
-	"https://realkalashnikov-heard.vercel.app";
+	configuredApiOrigin || "https://realkalashnikov-heard.vercel.app";
 export const backend =
-	import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") ||
+	configuredApiOrigin ||
 	(typeof location !== "undefined" &&
 	(location.protocol === "tauri:" ||
 		["tauri.localhost", "realkalashnikov.github.io"].includes(
@@ -28,6 +36,18 @@ export const backend =
 		))
 		? hosted
 		: "");
+
+export function streamUrl(videoId: string, codec: "opus" | "aac" = "opus") {
+	if (isTauri()) {
+		const isWin =
+			typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+		const origin = isWin
+			? "http://heardstream.localhost"
+			: "heardstream://localhost";
+		return `${origin}/${encodeURIComponent(videoId)}?codec=${codec}`;
+	}
+	return `${backend}/api/stream?id=${encodeURIComponent(videoId)}${codec === "aac" ? "&codec=aac" : ""}`;
+}
 
 export function useCatalog(params: string | null) {
 	const [data, setData] = useState<{
@@ -291,7 +311,7 @@ export function Shelf({
 		if (!el) return;
 		el.scrollBy({
 			left: direction * Math.max(240, el.clientWidth * 0.78),
-			behavior: "smooth",
+			behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
 		});
 	}
 
@@ -344,16 +364,17 @@ export function Albums({
 	);
 }
 
-export function Feature({ entry, open }: { entry: Entry; open: () => void }) {
+export function Feature({ entry, label, open }: { entry: Entry; label?: string; open: () => void }) {
 	return (
-		<article className="feature glass-card">
+		<article className={label ? "feature editorial" : "feature top-result"}>
+			{label && entry.cover && <img className="feature-wash" alt="" src={entry.cover} />}
 			<div className="feature-copy">
-				<span className="kicker">DESTAQUE DA BUSCA</span>
+				<span className="kicker">{label ?? "Melhor resultado"}</span>
 				<h2>{entry.title}</h2>
 				<p>{entry.artist}</p>
 				<button className="pill accent" type="button" onClick={open}>
-					<Play weight="fill" size={15} />{" "}
-					{entry.kind === "song" ? "Reproduzir" : "Ver detalhes"}
+					{entry.kind === "song" ? <Play weight="fill" size={15} /> : <ArrowRight size={16} />}
+					{entry.kind === "song" ? "Reproduzir" : entry.kind === "artist" ? "Ver artista" : entry.playlistId ? "Abrir playlist" : "Ver álbum"}
 				</button>
 			</div>
 			<Art entry={entry} large />

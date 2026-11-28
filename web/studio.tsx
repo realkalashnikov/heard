@@ -8,40 +8,14 @@ import {
 } from "react";
 import {
 	ArrowLeft,
-	ArrowsOutSimple,
-	Books,
-	CaretDown,
-	DotsThree,
 	Faders,
-	GearSix,
-	Heart,
-	House,
 	Infinity as InfinityIcon,
-	ListNumbers,
 	MagnifyingGlass,
-	Microphone,
-	MicrophoneStage,
 	Minus,
-	Pause,
 	Play,
-	Plus,
-	Quotes,
 	Queue,
-	Repeat,
-	RepeatOnce,
-	Shuffle,
-	SidebarSimple,
-	SkipBack,
-	SkipForward,
-	SpeakerHigh,
-	SpeakerLow,
-	SpeakerSlash,
-	SpinnerGap,
 	Square,
 	Trash,
-	Trophy,
-	UsersThree,
-	Waveform,
 	X,
 } from "@phosphor-icons/react";
 import { clock, type Entry, type Kind } from "../packages/core/src/catalog";
@@ -55,7 +29,7 @@ import {
 	SPONSOR_CATEGORY_LABELS,
 	type SponsorCategory,
 } from "../packages/core/src/sponsorblock";
-import { StageBackdrop, useArtworkTheme } from "./artwork";
+import { useArtworkTheme } from "./artwork";
 import { openExternalUrl } from "./external";
 import {
 	importFile,
@@ -66,7 +40,10 @@ import {
 	recordListen,
 	remember,
 } from "./library";
-import { Lyrics } from "./lyrics";
+import { BrowseGenres, LibraryView, PageHeading, PlaybackEmpty } from "./browse";
+import { Navigation, type Page } from "./navigation";
+import { NowPlaying } from "./now-playing";
+import { PlayerBar } from "./player-bar";
 import {
 	exportProfileCode,
 	importProfileCode,
@@ -89,6 +66,7 @@ import { LastfmSettings, LastfmTrack, useLastfm } from "./lastfm";
 import { useMediaSession } from "./media-session";
 import {
 	Art,
+	Albums,
 	backend,
 	CatalogState,
 	Feature,
@@ -100,12 +78,6 @@ import {
 import { AudioDeck, useQueue } from "./playback";
 import { DiscordSettings, useDiscord } from "./presence";
 import { JamPanel, useJam } from "./jam";
-import {
-	INITIAL_KARAOKE_LIVE,
-	type KaraokeLiveState,
-	saveKaraokeScore,
-	startKaraokeMic,
-} from "./karaoke";
 import { fm } from "./scrobbles";
 import { TransitionStudio } from "./studio-mix";
 import {
@@ -117,21 +89,7 @@ import "@fontsource-variable/inter";
 import "./studio.css";
 import "./stage.css";
 
-const destinations = [
-	{ id: "home", name: "Ouvir agora", icon: House },
-	{ id: "search", name: "Buscar", icon: MagnifyingGlass },
-	{ id: "library", name: "Biblioteca", icon: Books },
-	{ id: "queue", name: "Fila", icon: ListNumbers },
-	{ id: "lyrics", name: "Letras", icon: MicrophoneStage },
-	{ id: "mix", name: "Transições", icon: Faders },
-	{ id: "jam", name: "Jam", icon: UsersThree },
-	{ id: "lastfm", name: "Last.fm", icon: Waveform },
-	{ id: "settings", name: "Ajustes", icon: GearSix },
-] as const;
-
 type BackdropMaterial = "mica" | "acrylic" | "mica-alt" | "none";
-
-type Page = (typeof destinations)[number]["id"] | "detail" | "playing";
 
 export function Studio() {
 	const [page, setPage] = useState<Page>(() =>
@@ -148,6 +106,7 @@ export function Studio() {
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<Kind>("song");
 	const [locals, setLocals] = useState<Entry[]>([]);
+	const [showLocal, setShowLocal] = useState(false);
 	const [recentPlays, setRecentPlays] = useState<PlayRecord[]>(() =>
 		readRecentPlays(),
 	);
@@ -164,12 +123,6 @@ export function Studio() {
 	}));
 	const [vocalLevel, setVocalLevel] = useState(1);
 	const [karaokeOpen, setKaraokeOpen] = useState(false);
-	const [karaokeLive, setKaraokeLive] = useState<KaraokeLiveState>(
-		INITIAL_KARAOKE_LIVE,
-	);
-	const karaokeStopRef = useRef<(() => void) | null>(null);
-	const karaokeScoreRef = useRef<KaraokeLiveState>(INITIAL_KARAOKE_LIVE);
-	karaokeScoreRef.current = karaokeLive;
 	const [settingsTab, setSettingsTab] = useState<
 		"general" | "lyrics" | "accounts" | "updates"
 	>("general");
@@ -241,7 +194,7 @@ export function Studio() {
 			.catch(() => setNotice("Não foi possível concluir o treino local."));
 	}
 	const [transition, setTransition] = useState<Transition>(() =>
-		readPreference("transition", "gapless"),
+		readPreference("transition", "automix"),
 	);
 	const track = player.current?.track;
 	const stageTheme = useArtworkTheme(track?.cover);
@@ -249,7 +202,7 @@ export function Studio() {
 	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const discord = useDiscord(player.current?.key, track, player.state, {
 		page,
-		karaokeActive: vocalLevel < 0.85 || karaokeLive.active,
+		karaokeActive: vocalLevel < 0.85,
 		lastfmUser: lastfm.account?.user,
 		queueCount: player.queue.length,
 		detailTitle: detail?.title,
@@ -294,66 +247,6 @@ export function Studio() {
 		},
 	});
 
-	const stopKaraokeScoring = () => {
-		if (karaokeStopRef.current) {
-			karaokeStopRef.current();
-			karaokeStopRef.current = null;
-		}
-		const snap = karaokeScoreRef.current;
-		if (track && snap.score >= 250) {
-			saveKaraokeScore({
-				trackId: track.id,
-				title: track.title,
-				artist: track.artist,
-				score: snap.score,
-				grade: snap.grade,
-				maxCombo: snap.maxCombo,
-				accuracy: snap.accuracy,
-			});
-			void jam.submitScore({
-				trackId: track.id,
-				trackTitle: track.title,
-				score: snap.score,
-				grade: snap.grade,
-				combo: snap.maxCombo,
-			});
-		}
-		setKaraokeLive(INITIAL_KARAOKE_LIVE);
-	};
-
-	const toggleKaraokeScoring = async () => {
-		if (karaokeLive.active) {
-			stopKaraokeScoring();
-			return;
-		}
-		try {
-			if (vocalLevel >= 0.99) setVocalLevel(0.18);
-			setKaraokeOpen(true);
-			const stop = await startKaraokeMic({
-				isSingingLine: () =>
-					Boolean(document.querySelector(".lyric-line.sung")),
-				onUpdate: (next) => setKaraokeLive(next),
-			});
-			karaokeStopRef.current = stop;
-		} catch (err) {
-			setKaraokeLive({
-				...INITIAL_KARAOKE_LIVE,
-				error:
-					err instanceof Error
-						? err.message
-						: "Permita o microfone para pontuar.",
-			});
-		}
-	};
-
-	// Persist & reset Karaoke scoring when track changes or unmounts
-	// biome-ignore lint/correctness/useExhaustiveDependencies: reset score only on track change
-	useEffect(() => {
-		return () => {
-			if (karaokeStopRef.current) stopKaraokeScoring();
-		};
-	}, [track?.id]);
-
 	useMediaSession(player);
 
 	useEffect(() => {
@@ -362,7 +255,7 @@ export function Studio() {
 			setTheme(readPreference("theme", "auto"));
 			setBackdrop(readPreference<BackdropMaterial>("backdrop", "mica"));
 			setMesh(readPreference("mesh", true));
-			setTransition(readPreference("transition", "gapless"));
+			setTransition(readPreference("transition", "automix"));
 			setLyricPrefs({
 				...DEFAULT_LYRIC_PREFS,
 				...readPreference<Partial<LyricPrefs>>("lyrics-prefs", {}),
@@ -421,11 +314,6 @@ export function Studio() {
 			: null,
 	);
 	const home = useCatalog("home");
-	const suggestions = useCatalog(
-		page === "queue" && !player.autoplay && track?.source === "youtube"
-			? `next=${encodeURIComponent(track.id)}`
-			: null,
-	);
 	const results = useCatalog(
 		query ? new URLSearchParams({ q: query, kind }).toString() : null,
 	);
@@ -500,37 +388,49 @@ export function Studio() {
 		if (player.state.status !== "error") setDismissedError("");
 	}, [player.state.status]);
 
-	// Automatic Queue Recommendations (Autoplay): keep at least 3 upcoming tracks filled seamlessly
+	// Automatic Queue Recommendations (Autoplay): keep at least 5 upcoming tracks filled seamlessly without repeats
 	useEffect(() => {
 		if (!player.autoplay || !track || player.index < 0) return;
 		const remaining = player.queue.length - 1 - player.index;
-		if (remaining > 2) return;
-		const tailTrack = [...player.queue]
-			.reverse()
-			.find((item) => item.track.source === "youtube")?.track;
-		if (!tailTrack) return;
-		const seedKey = `${tailTrack.id}:${player.queue.length}`;
+		if (remaining >= 5) return;
+		const seedTrack =
+			remaining === 0 && track.source === "youtube"
+				? track
+				: [...player.queue]
+						.reverse()
+						.find((item) => item.track.source === "youtube")?.track;
+		if (!seedTrack) return;
+		const seedKey = `${seedTrack.id}:${player.queue.length}`;
 		if (autoSeedRef.current === seedKey) return;
 		autoSeedRef.current = seedKey;
 		const controller = new AbortController();
+		const recentIds = new Set(recentPlays.slice(0, 30).map((r) => r.entry.id));
 		void fetch(
-			`${backend}/api/music?next=${encodeURIComponent(tailTrack.id)}`,
+			`${backend}/api/music?next=${encodeURIComponent(seedTrack.id)}`,
 			{ signal: controller.signal },
 		)
 			.then((res) => (res.ok ? res.json() : null))
 			.then((data: { entries?: Entry[] } | null) => {
-				if (controller.signal.aborted || !data?.entries?.length) return;
-				player.appendAuto(data.entries);
+				if (controller.signal.aborted) return;
+				if (!data?.entries?.length) {
+					if (autoSeedRef.current === seedKey) autoSeedRef.current = "";
+					return;
+				}
+				player.appendAuto(data.entries, recentIds);
 			})
 			.catch(() => {
-				/* Keep current queue intact if recommendations fail transiently. */
+				if (autoSeedRef.current === seedKey) autoSeedRef.current = "";
 			});
-		return () => controller.abort();
+		return () => {
+			controller.abort();
+			if (autoSeedRef.current === seedKey) autoSeedRef.current = "";
+		};
 	}, [
 		player.autoplay,
 		player.index,
 		player.queue,
 		player.appendAuto,
+		recentPlays,
 		track,
 	]);
 
@@ -557,6 +457,14 @@ export function Studio() {
 	}, [autoUpdate]);
 
 	function go(next: Page) {
+		if (next === "lyrics" && track) {
+			if (page !== "playing") setBeforePlaying(page);
+			setNowLyrics(true);
+			remember("now-lyrics", true);
+			setPage("playing");
+			window.scrollTo({ top: 0 });
+			return;
+		}
 		if (next === "playing" && page !== "playing") {
 			setBeforePlaying(page);
 		}
@@ -633,7 +541,10 @@ export function Studio() {
 			}
 		}
 		setNotice(`${ok} de ${files.length} arquivo(s) importado(s).`);
-		if (page !== "mix") go("library");
+		if (page !== "mix") {
+			setShowLocal(true);
+			go("library");
+		}
 	}
 
 	function toggleSponsorCategory(category: SponsorCategory) {
@@ -662,28 +573,7 @@ export function Studio() {
 		});
 	}
 
-	function navButton(
-		item: (typeof destinations)[number],
-		compact = false,
-	) {
-		const Icon = item.icon;
-		const active = page === item.id;
-		return (
-			<button
-				type="button"
-				key={item.id}
-				aria-current={active ? "page" : undefined}
-				aria-label={compact ? item.name : undefined}
-				title={sidebarCollapsed && !compact ? item.name : undefined}
-				onClick={() => go(item.id)}
-			>
-				<Icon weight={active ? "fill" : "regular"} />
-				<span>{item.name}</span>
-			</button>
-		);
-	}
-
-	const featured = home.entries[0];
+	const featured = forYou.entries[0] ?? home.entries[0];
 	const mixCandidates = useMemo(() => {
 		const seen = new Set<string>();
 		const out: Entry[] = [];
@@ -707,18 +597,12 @@ export function Studio() {
 			: "";
 	const toastText = notice || activeError;
 
-	const studioStyle = glow
-		? ({ "--glow": glow } as CSSProperties)
-		: undefined;
-
-	const RepeatIcon = player.repeat === "one" ? RepeatOnce : Repeat;
-
 	useEffect(() => {
 		if (!nativeMix) return;
 		const onMouseDown = (e: MouseEvent) => {
 			if (e.button !== 0) return;
 			const target = e.target as HTMLElement | null;
-			if (!target?.closest(".topbar, .now-chrome, .rail-head")) return;
+		if (!target?.closest(".window-bar, .now-chrome, .rail-head")) return;
 			if (
 				target.closest("button, input, select, a, label, summary, [role='button']")
 			) {
@@ -766,116 +650,58 @@ export function Studio() {
 	return (
 		<div
 			className={`studio ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${page === "playing" ? "is-playing" : ""}`}
-			style={studioStyle}
+			data-has-track={Boolean(track)}
+			style={
+				stageTheme
+					? ({
+							"--ambient-accent": stageTheme.glow,
+							"--ambient-tint": stageTheme.tint,
+							"--c1": stageTheme.palette[0],
+							"--c2": stageTheme.palette[1],
+							"--c3": stageTheme.palette[2],
+							"--c4": stageTheme.palette[3],
+						} as CSSProperties)
+					: undefined
+			}
 		>
-			<div className="ambient-glow" aria-hidden="true" />
-			<aside className="rail" aria-label="Barra lateral">
-				<div className="rail-head">
-					<button type="button" className="wordmark" onClick={() => go("home")}>
-						<Waveform weight="bold" />
-						<span className="wordmark-label">
-							heard<span>music</span>
-						</span>
-					</button>
-					<button
-						type="button"
-						className="icon rail-toggle"
-						aria-label={
-							sidebarCollapsed
-								? "Expandir barra lateral"
-								: "Recolher barra lateral"
-						}
-						aria-pressed={sidebarCollapsed}
-						onClick={() => {
-							const next = !sidebarCollapsed;
-							setSidebarCollapsed(next);
-							remember("sidebar-collapsed", next);
-						}}
-					>
-						<SidebarSimple />
-					</button>
+			{page !== "playing" && (
+				<div className="app-ambient" aria-hidden="true">
+					{(stageTheme?.blurThumb || stageTheme?.thumb) && (
+						<img
+							className="app-ambient-photo"
+							alt=""
+							src={stageTheme.blurThumb ?? stageTheme.thumb}
+						/>
+					)}
+					<div className="app-ambient-orbs">
+						<span className="ambient-orb orb-a" />
+						<span className="ambient-orb orb-b" />
+						<span className="ambient-orb orb-c" />
+					</div>
+					<div className="app-ambient-veil" />
 				</div>
-				<nav aria-label="Navegação principal">
-					{destinations.map((item) => navButton(item))}
-				</nav>
-			</aside>
+			)}
+
+			{page !== "playing" && (
+				<Navigation
+					page={page}
+					go={go}
+					collapsed={sidebarCollapsed}
+					onCollapse={() => {
+						setSidebarCollapsed(!sidebarCollapsed);
+						remember("sidebar-collapsed", !sidebarCollapsed);
+					}}
+				/>
+			)}
 
 			<div className="center">
-				{page !== "playing" && (
-					<header className="topbar">
-						<form
-							onSubmit={(e) => {
-								e.preventDefault();
-								setQuery(text.trim());
-								go("search");
-							}}
-						>
-							<MagnifyingGlass />
-							<input
-								ref={search}
-								type="search"
-								aria-label="Buscar no YouTube Music"
-								placeholder="Músicas, artistas e álbuns"
-								value={text}
-								onFocus={() => setPage("search")}
-								onChange={(e) => {
-									setText(e.target.value);
-									setPage("search");
-								}}
-							/>
-							{text && (
-								<button
-									type="button"
-									className="search-clear"
-									aria-label="Limpar busca"
-									onClick={() => {
-										setText("");
-										setQuery("");
-										search.current?.focus();
-									}}
-								>
-									<X size={15} />
-								</button>
-							)}
-						</form>
-						<div className="topbar-actions">
-							{track && (
-								<button
-									type="button"
-									className="pill topbar-now"
-									onClick={() => go("playing")}
-									aria-label="Abrir Tocando agora"
-								>
-									<span className={`dot ${playing ? "live" : ""}`} />
-									<span>Tocando agora</span>
-								</button>
-							)}
-							<button
-								type="button"
-								className="icon"
-								aria-label="Ajustes"
-								aria-current={page === "settings" ? "page" : undefined}
-								onClick={() => go("settings")}
-							>
-								<GearSix weight={page === "settings" ? "fill" : "regular"} />
-							</button>
-							{windowControls}
-						</div>
-					</header>
-				)}
+				{page !== "playing" && windowControls && <div className="window-bar">{windowControls}</div>}
 
-				<main className={`content ${page === "playing" ? "content-playing" : ""}`}>
+				<main data-page={page} className={`content ${page === "playing" ? "content-playing" : ""}`}>
 					{page === "home" && (
 						<>
-							<div className="home-heading">
-								<span className="kicker">SUA MÚSICA</span>
-								<h1>Para você</h1>
-								<p>
-									{homeSeed
-										? "Adaptado ao que você ouve."
-										: "Escolha uma faixa para personalizar sua página inicial."}
-								</p>
-							</div>
+							<PageHeading title="Início"><span className="edition-date">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</span></PageHeading>
+							{featured && <Feature entry={featured} label={forYou.entries.length ? "Escolha para você" : "Em destaque"} open={() => open(featured)} />}
 							{recentPlays.length > 0 && (
 								<section className="home-shelf">
 									<div className="section-heading">
@@ -963,8 +789,41 @@ export function Studio() {
 
 					{page === "search" && (
 						<>
-							<span className="kicker">YOUTUBE MUSIC</span>
-							<h1>{query ? "Resultados" : "Buscar"}</h1>
+							<PageHeading title="Buscar" />
+							<search>
+								<form
+									className="catalog-search"
+									onSubmit={(e) => {
+										e.preventDefault();
+										setQuery(text.trim());
+									}}
+								>
+									<MagnifyingGlass aria-hidden="true" />
+									<input
+										type="search"
+										ref={search}
+										aria-label="Buscar no YouTube Music"
+										placeholder="Músicas, artistas e álbuns"
+										value={text}
+										onChange={(e) => setText(e.target.value)}
+									/>
+									{text && (
+										<button
+											type="button"
+											className="search-clear"
+											aria-label="Limpar busca"
+											onClick={() => {
+												setText("");
+												setQuery("");
+												search.current?.focus();
+											}}
+										>
+											<X />
+										</button>
+									)}
+								</form>
+							</search>
+							{query && (
 							<div className="segments">
 								{(["song", "artist", "album"] as const).map((k) => (
 									<button
@@ -976,11 +835,9 @@ export function Studio() {
 										{names[k]}
 									</button>
 								))}
-							</div>
+							</div>)}
 							{!query ? (
-								<p className="empty">
-									Digite uma música, artista ou álbum na busca acima.
-								</p>
+								<BrowseGenres onSearch={exploreTerm} />
 							) : (
 								<>
 									<CatalogState catalog={results} />
@@ -990,8 +847,7 @@ export function Studio() {
 											open={() => open(results.entries[0])}
 										/>
 									)}
-									<h2 className="list-title">{names[kind]}</h2>
-									<Rows entries={results.entries} actions={actions} />
+									{results.entries.length > 0 && <><h2 className="list-title">{names[kind]}</h2>{kind === "song" ? <Rows entries={results.entries} actions={actions} /> : <Albums entries={results.entries} onOpen={open} />}</>}
 								</>
 							)}
 						</>
@@ -1006,7 +862,7 @@ export function Studio() {
 							>
 								<ArrowLeft /> Voltar
 							</button>
-							<div className="detail-head glass-card">
+							<div className="detail-head">
 								<Art entry={detail} large />
 								<div>
 									<span className="kicker">
@@ -1014,8 +870,7 @@ export function Studio() {
 											? "ARTISTA"
 											: detail.playlistId
 												? "PLAYLIST"
-												: "ÁLBUM"}{" "}
-										· YOUTUBE MUSIC
+												: "ÁLBUM"}
 									</span>
 									<h1>{detail.title}</h1>
 									<p>{detail.artist}</p>
@@ -1052,51 +907,12 @@ export function Studio() {
 					)}
 
 					{page === "library" && (
-						<>
-							<div className="page-head">
-								<div>
-									<span className="kicker">SUA COLEÇÃO</span>
-									<h1>Biblioteca</h1>
-								</div>
-								<button
-									type="button"
-									className="pill accent"
-									onClick={() => fileInput.current?.click()}
-								>
-									<Plus weight="bold" size={15} /> Importar áudio
-								</button>
-							</div>
-							<h2 className="list-title">Favoritas</h2>
-							{!saved.length && (
-								<p className="empty">
-									Use o coração de uma faixa para guardá-la aqui.
-								</p>
-							)}
-							{saved.length > 0 && (
-								<Rows
-									entries={saved.map(
-										(x) => locals.find((y) => y.id === x.id) ?? x,
-									)}
-									actions={actions}
-								/>
-							)}
-							<h2 className="list-title">Neste dispositivo</h2>
-							{!locals.length && (
-								<p className="empty">
-									Os arquivos importados permanecem neste navegador.
-								</p>
-							)}
-							<Rows entries={locals} actions={actions} />
-						</>
+						<LibraryView saved={saved} locals={locals} local={showLocal} setLocal={setShowLocal} actions={actions} onImport={() => fileInput.current?.click()} onSearch={() => go("search")} />
 					)}
 
 					{page === "queue" && (
 						<>
-							<div className="page-head">
-								<div>
-									<span className="kicker">SEQUÊNCIA</span>
-									<h1>Fila de reprodução</h1>
-								</div>
+							<PageHeading title="Fila de reprodução">
 								<div className="connection-actions">
 									<button
 										type="button"
@@ -1117,19 +933,13 @@ export function Studio() {
 										</button>
 									)}
 								</div>
-							</div>
-							{!player.queue.length && (
-								<p className="empty">
-									Escolha uma faixa para começar. Com o Autoplay ligado, novas
-									recomendações entram automaticamente na fila.
-								</p>
-							)}
+							</PageHeading>
+							{!player.queue.length && <PlaybackEmpty onSearch={() => go("search")} />}
 							{(() => {
 								const curIdx = player.index;
 								const nowItem = curIdx >= 0 ? player.queue[curIdx] : undefined;
 								const upcoming =
 									curIdx >= 0 ? player.queue.slice(curIdx + 1) : player.queue;
-								const played = curIdx > 0 ? player.queue.slice(0, curIdx) : [];
 								const renderRow = (item: (typeof player.queue)[number]) => (
 									<li key={item.key}>
 										<button
@@ -1178,56 +988,17 @@ export function Studio() {
 												<ul className="songs">{upcoming.map(renderRow)}</ul>
 											</>
 										)}
-										{played.length > 0 && (
-											<details className="settings-fold">
-												<summary>Tocou antes ({played.length})</summary>
-												<ul className="songs">{played.map(renderRow)}</ul>
-											</details>
-										)}
 									</>
 								);
 							})()}
-							{!player.autoplay && track?.source === "youtube" && (
-								<section
-									className="queue-recs"
-									aria-label="Recomendadas para continuar"
-								>
-									<div className="section-heading">
-										<div>
-											<h2>Recomendadas para continuar</h2>
-											<p className="queue-recs-sub">
-												Ative o Autoplay acima para adicionar automaticamente
-											</p>
-										</div>
-									</div>
-									<CatalogState catalog={suggestions} />
-									{(() => {
-										const fresh = suggestions.entries.filter(
-											(song) =>
-												!player.queue.some((item) => item.track.id === song.id),
-										);
-										if (!suggestions.loading && !suggestions.error && !fresh.length)
-											return (
-												<p className="empty">
-													Nenhuma nova recomendação fora da sua fila.
-												</p>
-											);
-										return <Rows entries={fresh} actions={actions} />;
-									})()}
-								</section>
-							)}
 						</>
 					)}
 
 					{page === "lyrics" && (
-						<Lyrics
-							controls={player.controls}
-							playing={playing}
-							track={track}
-							position={player.state.position}
-							prefs={lyricPrefs}
-							onSeek={(sec) => player.controls.current?.seek(sec)}
-						/>
+						<>
+							<PageHeading title="Letras" />
+							<PlaybackEmpty lyrics onSearch={() => go("search")} />
+						</>
 					)}
 
 					{page === "mix" && (
@@ -1256,384 +1027,58 @@ export function Studio() {
 					)}
 
 					{page === "playing" && (
-						<section
-							className={`now ${mesh ? "mesh" : "plain-surface"}`}
-							data-stage={stageTheme?.light ? "light" : "dark"}
-						>
-							<StageBackdrop
-								active={mesh}
-								theme={stageTheme}
-							/>
-							<div className="now-chrome">
-								<button
-									type="button"
-									className="now-ghost-btn"
-									onClick={() =>
-										go(beforePlaying === "playing" ? "home" : beforePlaying)
-									}
-								>
-									<CaretDown weight="bold" size={18} /> Voltar
-								</button>
-								<span className="sheet-handle" aria-hidden="true" />
-								<div className="topbar-actions">
-									<button
-										type="button"
-										className={`now-ghost-btn ${nowLyrics ? "is-active" : ""}`}
-										aria-pressed={nowLyrics}
-										onClick={() => {
-											const next = !nowLyrics;
-											setNowLyrics(next);
-											remember("now-lyrics", next);
-										}}
-									>
-										<MicrophoneStage
-											weight={nowLyrics ? "fill" : "regular"}
-											size={16}
-										/>
-										Letras
-									</button>
-									{windowControls}
-								</div>
-							</div>
-
-							<div className={`now-grid ${nowLyrics ? "with-lyrics" : ""}`}>
-								<div className="now-player">
-									<div className="now-art-wrap">
-										<Art entry={track} large />
-									</div>
-									<div className="now-meta">
-										<div className="now-meta-text">
-											<h1>{track?.title ?? "Nenhuma faixa"}</h1>
-											<p>
-												{track?.artist || "Escolha uma faixa para começar"}
-												{track?.album ? ` · ${track.album}` : ""}
-											</p>
-										</div>
-										{track && (
-											<div className="now-meta-actions">
-												<button
-													className="icon now-favorite"
-													type="button"
-													aria-label="Favorita"
-													aria-pressed={savedIds.has(track.id)}
-													onClick={() => save(track)}
-												>
-													<Heart
-														weight={savedIds.has(track.id) ? "fill" : "regular"}
-													/>
-												</button>
-												<details className="now-menu">
-													<summary
-														className="icon"
-														aria-label="Mais opções da faixa"
-													>
-														<DotsThree weight="bold" />
-													</summary>
-													<div className="now-menu-list">
-														<button type="button" onClick={() => go("queue")}>
-															Abrir fila
-														</button>
-														{lastfm.account && (
-															<button
-																type="button"
-																onClick={() => go("lastfm")}
-															>
-																Ver no Last.fm
-															</button>
-														)}
-														{track.source === "youtube" && (
-															<button
-																type="button"
-																onClick={() =>
-																	void openExternalUrl(
-																		`https://music.youtube.com/watch?v=${track.id}`,
-																	)
-																}
-															>
-																Abrir no YouTube Music
-															</button>
-														)}
-													</div>
-												</details>
-											</div>
-										)}
-									</div>
-
-									<div className="now-controls">
-										<label className="timeline now-timeline">
-											<span>{clock(player.state.position)}</span>
-											<input
-												type="range"
-												aria-label="Posição da faixa"
-												style={{ "--played": `${Math.min(100, player.state.position * 100 / (duration || 1))}%` } as CSSProperties}
-												min="0"
-												max={duration || 1}
-												value={Math.min(player.state.position, duration || 1)}
-												disabled={!track}
-												onChange={(e) =>
-													player.controls.current?.seek(Number(e.target.value))
-												}
-											/>
-												<span>
-												−{clock(Math.max(0, duration - player.state.position))}
-											</span>
-										</label>
-
-										<div className="buttons now-buttons">
-											<button
-												type="button"
-												className={`icon ot-toggle ${player.shuffle ? "is-on" : ""}`}
-												aria-label="Ordem aleatória"
-												aria-pressed={player.shuffle}
-												onClick={player.toggleShuffle}
-											>
-												<Shuffle weight={player.shuffle ? "bold" : "regular"} />
-											</button>
-											<button
-												type="button"
-												className="icon"
-												aria-label="Faixa anterior"
-												disabled={!canPrev}
-												onClick={() => player.step(-1)}
-											>
-												<SkipBack weight="fill" />
-											</button>
-											<button
-												type="button"
-												className="play-button now-play-button"
-												aria-label={playing ? "Pausar" : "Reproduzir"}
-												disabled={!player.queue.length}
-												onClick={player.toggle}
-											>
-												{loadingAudio ? (
-													<SpinnerGap className="spin" />
-												) : playing ? (
-													<Pause weight="fill" />
-												) : (
-													<Play weight="fill" />
-												)}
-											</button>
-											<button
-												type="button"
-												className="icon"
-												aria-label="Próxima faixa"
-												disabled={!canNext}
-												onClick={() => player.step(1)}
-											>
-												<SkipForward weight="fill" />
-											</button>
-											<button
-												type="button"
-												className={`icon ot-toggle ${player.repeat !== "off" ? "is-on" : ""}`}
-												aria-label={
-													player.repeat === "one"
-														? "Repetir faixa"
-														: player.repeat === "all"
-															? "Repetir fila"
-															: "Ativar repetição"
-												}
-												aria-pressed={player.repeat !== "off"}
-												onClick={player.cycleRepeat}
-											>
-												<RepeatIcon
-													weight={player.repeat !== "off" ? "bold" : "regular"}
-												/>
-											</button>
-										</div>
-
-										<div className="now-bottom-row">
-											<label className="volume now-volume">
-												<button
-													type="button"
-													className="icon"
-													aria-label={muted ? "Ativar som" : "Silenciar"}
-													onClick={toggleMute}
-												>
-													{effectiveVolume === 0 ? (
-														<SpeakerSlash />
-													) : (
-														<SpeakerLow />
-													)}
-												</button>
-												<input
-													type="range"
-													aria-label="Volume"
-													style={{ "--played": `${effectiveVolume}%` } as CSSProperties}
-													min="0"
-													max="100"
-													value={effectiveVolume}
-													onChange={(e) => updateVolume(Number(e.target.value))}
-												/>
-												<SpeakerHigh
-													className="now-volume-high"
-													aria-hidden="true"
-												/>
-											</label>
-										</div>
-									</div>
-								</div>
-
-								{nowLyrics && (
-									<div className="now-lyrics-stage">
-										<div className="now-lyrics-col">
-											{(karaokeOpen ||
-												vocalLevel < 0.99 ||
-												karaokeLive.active) && (
-												<div className="karaoke-score-hud">
-													<button
-														type="button"
-														className={`pill ${karaokeLive.active ? "accent" : "quiet"}`}
-														onClick={() => void toggleKaraokeScoring()}
-													>
-														<Trophy size={15} weight="fill" />
-														{karaokeLive.active
-															? "Encerrar pontuação"
-															: "Pontuar voz"}
-													</button>
-													{karaokeLive.active && (
-														<>
-															<span className="ks-grade">
-																{karaokeLive.grade}
-															</span>
-															<span className="ks-pts">
-																{karaokeLive.score.toLocaleString("pt-BR")} pts
-															</span>
-															{karaokeLive.combo >= 3 && (
-																<span className="ks-combo">
-																	{karaokeLive.combo}×
-																</span>
-															)}
-															{karaokeLive.verdict && (
-																<span className="ks-verdict">
-																	{karaokeLive.verdict}
-																</span>
-															)}
-															<span className="ks-meter" aria-hidden="true">
-																<span
-																	style={{
-																		width: `${Math.round(karaokeLive.level * 100)}%`,
-																	}}
-																/>
-															</span>
-														</>
-													)}
-													{karaokeLive.error && (
-														<span className="ks-err">{karaokeLive.error}</span>
-													)}
-												</div>
-											)}
-											<div className="now-lyrics-panel">
-												<Lyrics
-													controls={player.controls}
-													playing={playing}
-													compact
-													track={track}
-													position={player.state.position}
-													prefs={lyricPrefs}
-													onSeek={(sec) => player.controls.current?.seek(sec)}
-												/>
-											</div>
-										</div>
-										<div
-											className={`karaoke-rail ${karaokeOpen || vocalLevel < 0.99 ? "is-open" : ""}`}
-										>
-											{(karaokeOpen || vocalLevel < 0.99) && (
-												<div className="karaoke-slider-wrap">
-													<span className="karaoke-pct">
-														{Math.round(vocalLevel * 100)}%
-													</span>
-													<input
-														type="range"
-														className="karaoke-slider"
-														aria-label="Volume da voz (Karaokê)"
-														min="0"
-														max="100"
-														value={Math.round(vocalLevel * 100)}
-														onChange={(e) =>
-															setVocalLevel(Number(e.target.value) / 100)
-														}
-													/>
-												</div>
-											)}
-											<button
-												type="button"
-												className={`karaoke-fab ${karaokeOpen || vocalLevel < 0.99 ? "is-on" : ""}`}
-												aria-label="Controle de voz Karaokê"
-												aria-pressed={karaokeOpen || vocalLevel < 0.99}
-												title={
-													vocalLevel < 0.99
-														? `Voz em ${Math.round(vocalLevel * 100)}%`
-														: "Ativar Karaokê"
-												}
-												onClick={() => {
-													if (!karaokeOpen && vocalLevel >= 0.99) {
-														setKaraokeOpen(true);
-														setVocalLevel(0.18);
-													} else if (karaokeOpen) {
-														setKaraokeOpen(false);
-													} else {
-														setKaraokeOpen(true);
-													}
-												}}
-											>
-												<Microphone
-													size={18}
-													weight={vocalLevel < 0.99 ? "fill" : "regular"}
-												/>
-											</button>
-										</div>
-									</div>
-								)}
-							</div>
-
-							<div className="now-footer">
-								<button
-									type="button"
-									className={`now-dock-btn ${nowLyrics ? "is-active" : ""}`}
-									aria-label="Alternar letras"
-									aria-pressed={nowLyrics}
-									onClick={() => {
-										const next = !nowLyrics;
-										setNowLyrics(next);
-										remember("now-lyrics", next);
-									}}
-								>
-									<Quotes weight={nowLyrics ? "fill" : "regular"} />
-								</button>
-								<div className="now-footer-end">
-									<button
-										type="button"
-										className={`now-dock-btn ${karaokeOpen || vocalLevel < 0.99 ? "is-active" : ""}`}
-										aria-label="Modo Karaokê (reduzir voz)"
-										aria-pressed={karaokeOpen || vocalLevel < 0.99}
-										onClick={() => {
-											if (!karaokeOpen) {
-												setKaraokeOpen(true);
-												if (vocalLevel >= 0.99) setVocalLevel(0.18);
-											} else {
-												setKaraokeOpen(false);
-												setVocalLevel(1);
-											}
-										}}
-									>
-										<Microphone
-											weight={
-												karaokeOpen || vocalLevel < 0.99 ? "fill" : "regular"
-											}
-										/>
-									</button>
-									<button
-										type="button"
-										className="now-dock-btn"
-										aria-label="Abrir fila"
-										onClick={() => go("queue")}
-									>
-										<ListNumbers />
-									</button>
-								</div>
-							</div>
-
-						</section>
+						<NowPlaying
+							track={track}
+							mesh={mesh}
+							stageTheme={stageTheme}
+							glow={glow ?? "#ab214c"}
+							windowControls={windowControls}
+							nowLyrics={nowLyrics}
+							onToggleLyrics={() => {
+								const next = !nowLyrics;
+								setNowLyrics(next);
+								remember("now-lyrics", next);
+							}}
+							onBack={() =>
+								go(beforePlaying === "playing" ? "home" : beforePlaying)
+							}
+							onNavigate={go}
+							saved={Boolean(track && savedIds.has(track.id))}
+							onToggleSave={save}
+							onAddToQueue={(entry) => actions.add(entry)}
+							hasLastfm={Boolean(lastfm.account)}
+							hasJamRoom={Boolean(jam.room)}
+							transition={transition}
+							mixLabel={
+								lastMix
+									? `Automix · ${MIX_STYLE_LABELS[lastMix.style]}`
+									: undefined
+							}
+							position={player.state.position}
+							duration={duration}
+							playing={playing}
+							loadingAudio={loadingAudio}
+							canPrev={canPrev}
+							canNext={canNext}
+							queueCount={player.queue.length}
+							shuffle={player.shuffle}
+							repeat={player.repeat}
+							onToggleShuffle={player.toggleShuffle}
+							onCycleRepeat={player.cycleRepeat}
+							onStep={player.step}
+							onTogglePlay={player.toggle}
+							onSeek={(sec) => player.controls.current?.seek(sec)}
+							controls={player.controls}
+							muted={muted}
+							effectiveVolume={effectiveVolume}
+							onToggleMute={toggleMute}
+							onChangeVolume={updateVolume}
+							lyricPrefs={lyricPrefs}
+							karaokeOpen={karaokeOpen}
+							vocalLevel={vocalLevel}
+							onSetKaraokeOpen={setKaraokeOpen}
+							onSetVocalLevel={setVocalLevel}
+						/>
 					)}
 					{page === "lastfm" && (
 						<div className="fm-page">
@@ -1654,8 +1099,7 @@ export function Studio() {
 
 					{page === "settings" && (
 						<div className="settings-page">
-							<span className="kicker">PREFERÊNCIAS</span>
-							<h1>Ajustes</h1>
+							<PageHeading title="Ajustes" />
 
 							<div className="segments settings-tabs">
 								{(
@@ -2295,7 +1739,12 @@ export function Studio() {
 			{player.current && track && (
 				<AudioDeck
 					itemKey={player.current.key}
-					onMix={setLastMix}
+					onMix={(mix) => {
+						setLastMix(mix);
+						setNotice(
+							`Automix · ${MIX_STYLE_LABELS[mix.style]} (${Math.round(mix.bpm_a)}→${Math.round(mix.bpm_b)} BPM · ${mix.seconds}s)`,
+						);
+					}}
 					next={player.next}
 					transition={transition}
 					onAdvance={player.advance}
@@ -2310,127 +1759,33 @@ export function Studio() {
 				/>
 			)}
 
-			{page !== "playing" && (
-				<footer className="bar">
-					<button
-						type="button"
-						className="current"
-						disabled={!track}
-						onClick={() => go("playing")}
-						aria-label="Abrir player em tela cheia"
-					>
-						<Art entry={track} />
-						<span className="names">
-							<b>{track?.title ?? "Nenhuma faixa"}</b>
-							<small>
-								{loadingAudio
-									? "Carregando…"
-									: track?.artist || "Heard Music"}
-							</small>
-						</span>
-					</button>
-
-					<div className="transport">
-						<div className="buttons">
-							<button
-								type="button"
-								className="icon"
-								aria-label="Faixa anterior"
-								disabled={!canPrev}
-								onClick={() => player.step(-1)}
-							>
-								<SkipBack weight="fill" />
-							</button>
-							<button
-								type="button"
-								className="play-button"
-								aria-label={playing ? "Pausar" : "Reproduzir"}
-								disabled={!player.queue.length}
-								onClick={player.toggle}
-							>
-								{loadingAudio ? (
-									<SpinnerGap className="spin" />
-								) : playing ? (
-									<Pause weight="fill" />
-								) : (
-									<Play weight="fill" />
-								)}
-							</button>
-							<button
-								type="button"
-								className="icon"
-								aria-label="Próxima faixa"
-								disabled={!canNext}
-								onClick={() => player.step(1)}
-							>
-								<SkipForward weight="fill" />
-							</button>
-						</div>
-						<label className="timeline">
-							<span>{clock(player.state.position)}</span>
-							<input
-								type="range"
-								aria-label="Posição da faixa"
-								min="0"
-								max={duration || 1}
-								value={Math.min(player.state.position, duration || 1)}
-								disabled={!track}
-								onChange={(e) =>
-									player.controls.current?.seek(Number(e.target.value))
-								}
-							/>
-							<span>{clock(duration)}</span>
-						</label>
-					</div>
-
-					<div className="bar-right">
-						<button
-							type="button"
-							className="icon desktop-only"
-							aria-label="Player em tela cheia"
-							disabled={!track}
-							onClick={() => go("playing")}
-						>
-							<ArrowsOutSimple />
-						</button>
-						<button
-							type="button"
-							className="icon queue-shortcut"
-							aria-label="Abrir fila"
-							aria-current={page === "queue" ? "page" : undefined}
-							onClick={() => go("queue")}
-						>
-							<Queue weight={page === "queue" ? "fill" : "regular"} />
-						</button>
-						<label className="volume">
-							<button
-								type="button"
-								className="icon"
-								aria-label={muted ? "Ativar som" : "Silenciar"}
-								onClick={toggleMute}
-							>
-								{effectiveVolume === 0 ? <SpeakerSlash /> : <SpeakerHigh />}
-							</button>
-							<input
-								type="range"
-								aria-label="Volume"
-								min="0"
-								max="100"
-								value={effectiveVolume}
-								onChange={(e) => updateVolume(Number(e.target.value))}
-							/>
-						</label>
-					</div>
-				</footer>
+			{page !== "playing" && track && (
+				<PlayerBar
+					track={track}
+					page={page}
+					playing={playing}
+					loadingAudio={loadingAudio}
+					position={player.state.position}
+					duration={duration}
+					canPrev={canPrev}
+					canNext={canNext}
+					queueCount={player.queue.length}
+					muted={muted}
+					effectiveVolume={effectiveVolume}
+					onOpenStage={() => go("playing")}
+					onOpenLyrics={() => {
+						setNowLyrics(true);
+						remember("now-lyrics", true);
+						go("playing");
+					}}
+					onOpenQueue={() => go("queue")}
+					onStep={player.step}
+					onTogglePlay={player.toggle}
+					onSeek={(sec) => player.controls.current?.seek(sec)}
+					onToggleMute={toggleMute}
+					onChangeVolume={updateVolume}
+				/>
 			)}
-
-			<nav className="mobile-nav" aria-label="Navegação móvel">
-				{destinations
-					.filter((x) =>
-						["home", "search", "library", "queue", "lyrics", "lastfm"].includes(x.id),
-					)
-					.map((item) => navButton(item, true))}
-			</nav>
 
 			{toastText && (
 				<output className="toast" aria-live="polite">

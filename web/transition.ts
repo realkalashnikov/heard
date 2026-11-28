@@ -1,7 +1,7 @@
 import type { Entry } from "../packages/core/src/catalog";
 import type { MixStyle } from "./automix";
 import { localFile } from "./library";
-import { backend } from "./music";
+import { streamUrl } from "./music";
 
 export type Transition = "gapless" | "crossfade" | "automix";
 
@@ -133,8 +133,8 @@ export function prepare(track: Entry): PreparedDeck {
 	if (track.source === "youtube") {
 		const aac =
 			audio.canPlayType('audio/webm; codecs="opus"') !== "probably" &&
-			audio.canPlayType('audio/mp4; codecs="mp4a.40.2"');
-		audio.src = `${backend}/api/stream?id=${encodeURIComponent(track.id)}${aac ? "&codec=aac" : ""}`;
+			Boolean(audio.canPlayType('audio/mp4; codecs="mp4a.40.2"'));
+		audio.src = streamUrl(track.id, aac ? "aac" : "opus");
 	} else {
 		void localFile(track.id)
 			.then((file) => {

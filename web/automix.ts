@@ -2,7 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import defaultModelJson from "../packages/core/src/automix-v3-weights.json";
 import type { Entry } from "../packages/core/src/catalog";
 import { localFile, readPreference, remember } from "./library";
-import { backend } from "./music";
+import { streamUrl } from "./music";
 
 export const MODEL_VERSION = "automix-v3";
 const HZ = 25;
@@ -751,10 +751,9 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 			const controller = new AbortController();
 			const timer = window.setTimeout(() => controller.abort(), 12_000);
 			try {
-				const res = await fetch(
-					`${backend}/api/stream?id=${encodeURIComponent(entry.id)}`,
-					{ signal: controller.signal },
-				);
+				const res = await fetch(streamUrl(entry.id, "opus"), {
+					signal: controller.signal,
+				});
 				if (!res.ok) return null;
 				const len = Number(res.headers.get("content-length") || "0");
 				if (len > 22 * 1024 * 1024) return null;

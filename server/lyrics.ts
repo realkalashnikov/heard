@@ -5,6 +5,7 @@ import {
 	isBackingVocalLine,
 	needsServerRomanization,
 	parseLrc,
+	parseWriters,
 	romanizeOffline,
 	type LyricsResult,
 	type LyricLine,
@@ -108,6 +109,8 @@ async function lrclib(
 }
 type DeezerLyrics = {
 	text?: string;
+	writers?: string;
+	copyright?: string;
 	synchronizedLines?: {
 		milliseconds: number;
 		line: string;
@@ -138,20 +141,26 @@ async function deezer(
 		await request("https://auth.deezer.com/login/anonymous?jo=p&rto=c", signal)
 	).json();
 	if (!jwt) return null;
-	const result = await (
-		await request("https://pipe.deezer.com/api", signal, {
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${jwt}`,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				variables: { id: String(hit.id) },
-				query:
-					"query($id:String!){track(trackId:$id){lyrics{text synchronizedLines{line lineTranslated milliseconds} synchronizedWordByWordLines{start words{start end word}}}}}",
-			}),
-		})
-	).json();
+	const runQuery = async (withCredits: boolean) =>
+		(
+			await request("https://pipe.deezer.com/api", signal, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${jwt}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({
+					variables: { id: String(hit.id) },
+					query: withCredits
+						? "query($id:String!){track(trackId:$id){lyrics{text writers copyright synchronizedLines{line lineTranslated milliseconds} synchronizedWordByWordLines{start words{start end word}}}}}"
+						: "query($id:String!){track(trackId:$id){lyrics{text synchronizedLines{line lineTranslated milliseconds} synchronizedWordByWordLines{start words{start end word}}}}}",
+				}),
+			})
+		).json();
+	let result = await runQuery(true);
+	if (!result.data?.track?.lyrics && result.errors?.length) {
+		result = await runQuery(false);
+	}
 	const lyric: DeezerLyrics | undefined = result.data?.track?.lyrics;
 	if (!lyric) return null;
 	const timed = lyric.synchronizedLines ?? [];
@@ -172,9 +181,12 @@ async function deezer(
 				)?.lineTranslated,
 			};
 		});
+	const writers = parseWriters(lyric.writers);
 	return {
 		provider: "Deezer",
 		plain: lyric.text,
+		...(writers.length ? { writers } : {}),
+		...(lyric.copyright?.trim() ? { copyright: lyric.copyright.trim() } : {}),
 		lines: lines.length
 			? lines
 			: timed.map((l) => ({
@@ -241,7 +253,14 @@ async function musixmatch(
 		!matches(q, track.track_name, track.artist_name, track.track_length)
 	)
 		return null;
-	const plain = calls["track.lyrics.get"]?.message?.body?.lyrics?.lyrics_body;
+	const lyricsObj = calls["track.lyrics.get"]?.message?.body?.lyrics;
+	const plain = lyricsObj?.lyrics_body;
+	const copyright =
+		typeof lyricsObj?.lyrics_copyright === "string"
+			? lyricsObj.lyrics_copyright.trim()
+			: undefined;
+	const writersMatch = copyright?.match(/Writer(?:\(s\)|s)?\s*:\s*([^\n]+)/i);
+	const writers = parseWriters(writersMatch?.[1]);
 	const subtitle =
 		calls["track.subtitles.get"]?.message?.body?.subtitle_list?.[0]?.subtitle
 			?.subtitle_body;
@@ -266,7 +285,13 @@ async function musixmatch(
 		} catch {
 			/* Keep available line timings when richsync is unavailable. */
 		}
-	return { provider: "Musixmatch", lines, plain };
+	return {
+		provider: "Musixmatch",
+		lines,
+		plain,
+		...(writers.length ? { writers } : {}),
+		...(copyright ? { copyright } : {}),
+	};
 }
 
 export function parseRichsync(body?: string): LyricLine[] {

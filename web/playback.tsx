@@ -296,9 +296,6 @@ export function AudioDeck({
 					? 0.9
 					: 0.12;
 			if (elapsed >= fading.duration + tailMargin || fading.deck.audio.ended) {
-				if (fading.mix && elapsed >= fading.duration * 0.85) {
-					plan.current.onMix(fading.mix);
-				}
 				finishFade();
 				return;
 			}
@@ -465,7 +462,13 @@ export function AudioDeck({
 					if (!usedAudioClock) {
 						incomingDeck.setGain(0);
 					}
-					const style = activeMix?.style ?? "reverb_wash";
+					const style =
+						activeMix?.style ??
+						(plan.current.transition === "automix"
+							? meter?.quiet()
+								? "reverb_wash"
+								: "lowpass_sweep"
+							: "clean");
 					const beatMs = activeMix?.beat_ms ?? 500;
 					deck.applyMixEffect("outgoing", style, overlap, beatMs, volumeLevel);
 					incomingDeck.applyMixEffect("incoming", style, overlap, beatMs, peakIn);
@@ -476,6 +479,9 @@ export function AudioDeck({
 							overlap + 1.5,
 							true,
 						);
+					}
+					if (activeMix) {
+						plan.current.onMix(activeMix);
 					}
 				} else {
 					incomingDeck.setGain(volumeLevel);
@@ -565,7 +571,8 @@ export function AudioDeck({
 		let saveTick = 0;
 		const timer = window.setInterval(() => {
 			if (!audio.paused && !audio.ended) {
-				saveTick = (saveTick + 1) % 4;
+				// Persist session every ~10s instead of 1s to avoid main-thread localStorage stutters
+				saveTick = (saveTick + 1) % 40;
 				if (saveTick === 0) persistNow(true);
 				checkSkip();
 				const { next, transition } = plan.current;
@@ -578,7 +585,7 @@ export function AudioDeck({
 				if (
 					!preanalyzedSelf &&
 					transition === "automix" &&
-					audio.currentTime >= 3
+					audio.currentTime >= 2.5
 				) {
 					preanalyzedSelf = true;
 					void analyzeEntry(track).catch(() => {});
@@ -587,7 +594,7 @@ export function AudioDeck({
 					next &&
 					transition === "automix" &&
 					next.key !== plannedKey &&
-					remaining <= 50
+					(remaining <= 55 || audio.duration <= 65)
 				) {
 					plannedKey = next.key;
 					nativePlan = null;
@@ -597,7 +604,7 @@ export function AudioDeck({
 						})
 						.catch(() => {});
 				}
-				if (next && next.key !== spare.current?.key && remaining <= 30) {
+				if (next && next.key !== spare.current?.key && remaining <= 35) {
 					spare.current?.deck.close();
 					spare.current = { key: next.key, deck: prepare(next.track) };
 					spareCueAppliedKey = "";
@@ -783,15 +790,23 @@ export function useQueue() {
 				}
 				return [...previous, item];
 			}
-			return [...previous.slice(0, pos + 1), item, ...previous.slice(pos + 1)];
+			// Playing a new track directly: keep at most 1 previous item for Back, drop stale auto-queue so fresh recommendations seed immediately, and preserve manual upcoming tracks
+			const prevItem = pos >= 0 ? [previous[pos]] : [];
+			const manualUpcoming = previous
+				.slice(pos + 1)
+				.filter((existing) => !existing.auto && existing.track.id !== track.id);
+			return [...prevItem, item, ...manualUpcoming];
 		});
 		if (now) select(item.key);
 	}
 
-	function appendAuto(entries: Entry[]) {
+	function appendAuto(entries: Entry[], excludeIds?: ReadonlySet<string>) {
 		if (!entries.length) return;
 		setQueue((previous) => {
 			const existing = new Set(previous.map((item) => item.track.id));
+			if (excludeIds) {
+				for (const id of excludeIds) existing.add(id);
+			}
 			const fresh: QueueItem[] = [];
 			for (const entry of entries) {
 				if (entry.kind !== "song" || existing.has(entry.id)) continue;

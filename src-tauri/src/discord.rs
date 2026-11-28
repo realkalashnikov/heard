@@ -12,6 +12,7 @@ use windows_sys::Win32::{
 const TARGET: &str = "Heard.DiscordSocial.RefreshToken";
 type Wide = *const u16;
 
+#[cfg(heard_discord_sdk)]
 #[link(name = "heard_discord_social", kind = "static")]
 unsafe extern "C" {
     fn heard_discord_start(application_id: Wide, token: Wide, interactive: bool);
@@ -31,6 +32,49 @@ unsafe extern "C" {
     fn heard_discord_user() -> Wide;
     fn heard_discord_poll();
 }
+
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_start(_application_id: Wide, _token: Wide, _interactive: bool) {}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_stop() {}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_set_activity(
+    _title: Wide,
+    _artist: Wide,
+    _album: Wide,
+    _cover: Wide,
+    _start: i64,
+    _end: i64,
+) {}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_refresh_token() -> Wide {
+    std::ptr::null()
+}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_token_revoked() -> bool {
+    false
+}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_error() -> Wide {
+    static MSG: &[u16] = &[
+        b'D' as u16, b'i' as u16, b's' as u16, b'c' as u16, b'o' as u16, b'r' as u16,
+        b'd' as u16, b' ' as u16, b'S' as u16, b'D' as u16, b'K' as u16, b' ' as u16,
+        b'i' as u16, b'n' as u16, b'd' as u16, b'i' as u16, b's' as u16, b'p' as u16,
+        b'o' as u16, b'n' as u16, b'i' as u16, b'v' as u16, b'e' as u16, b'l' as u16,
+        0,
+    ];
+    MSG.as_ptr()
+}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_ready() -> bool {
+    false
+}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_user() -> Wide {
+    std::ptr::null()
+}
+#[cfg(not(heard_discord_sdk))]
+unsafe fn heard_discord_poll() {}
 
 #[derive(Deserialize)]
 pub(crate) struct Song {
@@ -217,6 +261,25 @@ fn native_error() -> Option<String> {
     (!error.is_empty()).then_some(error)
 }
 
+#[derive(Debug, PartialEq)]
+enum StartSession {
+    Keep,
+    Resume,
+    Authorize,
+}
+
+// Presence updates and app startup must never reopen consent. Only the account button
+// can request a fresh grant, including when the current SDK client is already ready.
+fn start_session(started: bool, halted: bool, interactive: bool) -> StartSession {
+    if interactive {
+        StartSession::Authorize
+    } else if started || halted {
+        StartSession::Keep
+    } else {
+        StartSession::Resume
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn discord_presence(
     app: tauri::AppHandle,
@@ -230,14 +293,16 @@ pub(crate) async fn discord_presence(
 
     if !enabled {
         if state.started {
+            sync_token(&mut state)?;
+        }
+        if state.enabled {
             close_native();
         }
         state.started = false;
         state.enabled = false;
         state.auth_halted = false;
         state.has_song = false;
-        // Keep refresh token in Windows Credential Manager so re-enabling or restarting never forces re-login;
-        // token is only wiped when Discord explicitly revokes it (invalid_grant).
+        // Disabling presence does not revoke the saved grant.
         return Ok("Presença Discord desativada.".into());
     }
 
@@ -248,6 +313,29 @@ pub(crate) async fn discord_presence(
     }
 
     let manual = interactive.unwrap_or(false);
+    if state.application_id != application_id {
+        if state.started {
+            sync_token(&mut state)?;
+        }
+        state.started = false;
+        state.auth_halted = false;
+        state.application_id.clone_from(&application_id);
+    }
+    let action = start_session(state.started, state.auth_halted, manual);
+    if action != StartSession::Keep {
+        if state.started {
+            sync_token(&mut state)?;
+        }
+        // Stop clears the old callbacks and activity. Install the new song *after* this.
+        close_native();
+        state.saved_token = read_token(&application_id);
+        let token = wide(state.saved_token.as_deref().unwrap_or_default());
+        let app_id = wide(&application_id);
+        unsafe { heard_discord_start(app_id.as_ptr(), token.as_ptr(), manual) };
+        state.started = true;
+        // A cancelled grant must remain visible, even if an older credential still exists.
+        state.auth_halted = manual;
+    }
     let mut changed = false;
     if let Some(song) = song {
         let title = wide(&song.title);
@@ -288,31 +376,6 @@ pub(crate) async fn discord_presence(
         }
     }
 
-    if state.started
-        && (state.application_id != application_id
-            || (manual && (!unsafe { heard_discord_ready() } || native_error().is_some())))
-    {
-        close_native();
-        state.started = false;
-    }
-    if manual {
-        state.auth_halted = false;
-    }
-
-    let saved = if state.started {
-        state.saved_token.clone()
-    } else {
-        let loaded = read_token(&application_id);
-        state.saved_token = loaded.clone();
-        loaded
-    };
-    if !state.started && (!state.auth_halted || manual) {
-        let token = wide(saved.as_deref().unwrap_or(""));
-        let app_id = wide(&application_id);
-        unsafe { heard_discord_start(app_id.as_ptr(), token.as_ptr(), manual) };
-        state.started = true;
-        state.application_id.clone_from(&application_id);
-    }
     state.enabled = true;
     if state.started {
         unsafe { heard_discord_poll() };
@@ -321,10 +384,11 @@ pub(crate) async fn discord_presence(
     if let Some(error) = native_error() {
         state.started = false;
         // Transient failures keep retrying with the saved token; only a missing/revoked token waits for the user.
-        state.auth_halted = state.saved_token.is_none();
+        state.auth_halted |= state.saved_token.is_none();
         return Err(error);
     }
     if unsafe { heard_discord_ready() } {
+        state.auth_halted = false;
         return Ok(if changed {
             "Presença enviada pelo Discord Social SDK."
         } else {
@@ -332,7 +396,7 @@ pub(crate) async fn discord_presence(
         }
         .into());
     }
-    if state.started && saved.is_none() {
+    if state.started && (state.saved_token.is_none() || action == StartSession::Authorize) {
         return Ok("Aguardando autorização Discord…".into());
     }
     Ok("Aguardando conexão Discord…".into())
@@ -349,7 +413,9 @@ pub(crate) fn poll(connection: &Connection) {
             state.enabled = false;
         } else if native_error().is_some() {
             state.started = false;
-            state.auth_halted = state.saved_token.is_none();
+            state.auth_halted |= state.saved_token.is_none();
+        } else if unsafe { heard_discord_ready() } {
+            state.auth_halted = false;
         }
     }
 }
@@ -382,7 +448,11 @@ pub(crate) fn discord_status(app: tauri::AppHandle) -> Result<DiscordStatus, Str
     if state.started {
         return Ok(DiscordStatus {
             connected: false,
-            message: "Aguardando autorização no Discord…".into(),
+            message: if state.auth_halted {
+                "Aguardando autorização no Discord…"
+            } else {
+                "Restaurando conexão Discord…"
+            }.into(),
             error: None,
             user: None,
         });
@@ -397,7 +467,8 @@ pub(crate) fn discord_status(app: tauri::AppHandle) -> Result<DiscordStatus, Str
 
 pub(crate) fn close(connection: &Connection) {
     if let Ok(mut state) = connection.lock() {
-        if state.started {
+        if state.enabled {
+            let _ = sync_token(&mut state);
             close_native();
         }
         state.started = false;
@@ -410,7 +481,17 @@ pub(crate) fn close(connection: &Connection) {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_wide, wide};
+    use super::{read_wide, start_session, wide, StartSession};
+
+    #[test]
+    fn explicit_reauthorization_starts_a_new_grant_even_if_ready() {
+        use StartSession::*;
+        assert_eq!(start_session(true, false, true), Authorize);
+        assert_eq!(start_session(false, true, true), Authorize);
+        assert_eq!(start_session(true, false, false), Keep);
+        assert_eq!(start_session(false, true, false), Keep);
+        assert_eq!(start_session(false, false, false), Resume);
+    }
 
     #[test]
     fn wide_round_trip_preserves_utf16_and_terminates() {
