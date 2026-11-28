@@ -25,6 +25,7 @@ import {
 	Pause,
 	Play,
 	Plus,
+	Quotes,
 	Queue,
 	Repeat,
 	RepeatOnce,
@@ -54,7 +55,7 @@ import {
 	SPONSOR_CATEGORY_LABELS,
 	type SponsorCategory,
 } from "../packages/core/src/sponsorblock";
-import { MeshBackdrop, useArtworkGlow } from "./artwork";
+import { StageBackdrop, useArtworkTheme } from "./artwork";
 import { openExternalUrl } from "./external";
 import {
 	importFile,
@@ -243,7 +244,8 @@ export function Studio() {
 		readPreference("transition", "gapless"),
 	);
 	const track = player.current?.track;
-	const glow = useArtworkGlow(track?.cover);
+	const stageTheme = useArtworkTheme(track?.cover);
+	const glow = stageTheme?.glow;
 	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const discord = useDiscord(player.current?.key, track, player.state, {
 		page,
@@ -1254,8 +1256,14 @@ export function Studio() {
 					)}
 
 					{page === "playing" && (
-						<section className={`now ${mesh ? "mesh" : "plain-surface"}`}>
-							<MeshBackdrop cover={track?.cover} active={mesh} />
+						<section
+							className={`now ${mesh ? "mesh" : "plain-surface"}`}
+							data-stage={stageTheme?.light ? "light" : "dark"}
+						>
+							<StageBackdrop
+								active={mesh}
+								theme={stageTheme}
+							/>
 							<div className="now-chrome">
 								<button
 									type="button"
@@ -1357,6 +1365,7 @@ export function Studio() {
 											<input
 												type="range"
 												aria-label="Posição da faixa"
+												style={{ "--played": `${Math.min(100, player.state.position * 100 / (duration || 1))}%` } as CSSProperties}
 												min="0"
 												max={duration || 1}
 												value={Math.min(player.state.position, duration || 1)}
@@ -1449,6 +1458,7 @@ export function Studio() {
 												<input
 													type="range"
 													aria-label="Volume"
+													style={{ "--played": `${effectiveVolume}%` } as CSSProperties}
 													min="0"
 													max="100"
 													value={effectiveVolume}
@@ -1459,55 +1469,6 @@ export function Studio() {
 													aria-hidden="true"
 												/>
 											</label>
-
-											<div className="now-dock">
-												<button
-													type="button"
-													className={`icon now-dock-btn ${nowLyrics ? "is-active" : ""}`}
-													aria-label="Alternar letras"
-													aria-pressed={nowLyrics}
-													onClick={() => {
-														const next = !nowLyrics;
-														setNowLyrics(next);
-														remember("now-lyrics", next);
-													}}
-												>
-													<MicrophoneStage
-														weight={nowLyrics ? "fill" : "regular"}
-													/>
-												</button>
-												<button
-													type="button"
-													className={`icon now-dock-btn ${karaokeOpen || vocalLevel < 0.99 ? "is-active" : ""}`}
-													aria-label="Modo Karaokê (reduzir voz)"
-													aria-pressed={karaokeOpen || vocalLevel < 0.99}
-													onClick={() => {
-														if (!karaokeOpen) {
-															setKaraokeOpen(true);
-															if (vocalLevel >= 0.99) setVocalLevel(0.18);
-														} else {
-															setKaraokeOpen(false);
-															setVocalLevel(1);
-														}
-													}}
-												>
-													<Microphone
-														weight={
-															karaokeOpen || vocalLevel < 0.99
-																? "fill"
-																: "regular"
-														}
-													/>
-												</button>
-												<button
-													type="button"
-													className="icon now-dock-btn"
-													aria-label="Abrir fila"
-													onClick={() => go("queue")}
-												>
-													<ListNumbers />
-												</button>
-											</div>
 										</div>
 									</div>
 								</div>
@@ -1625,6 +1586,53 @@ export function Studio() {
 								)}
 							</div>
 
+							<div className="now-footer">
+								<button
+									type="button"
+									className={`now-dock-btn ${nowLyrics ? "is-active" : ""}`}
+									aria-label="Alternar letras"
+									aria-pressed={nowLyrics}
+									onClick={() => {
+										const next = !nowLyrics;
+										setNowLyrics(next);
+										remember("now-lyrics", next);
+									}}
+								>
+									<Quotes weight={nowLyrics ? "fill" : "regular"} />
+								</button>
+								<div className="now-footer-end">
+									<button
+										type="button"
+										className={`now-dock-btn ${karaokeOpen || vocalLevel < 0.99 ? "is-active" : ""}`}
+										aria-label="Modo Karaokê (reduzir voz)"
+										aria-pressed={karaokeOpen || vocalLevel < 0.99}
+										onClick={() => {
+											if (!karaokeOpen) {
+												setKaraokeOpen(true);
+												if (vocalLevel >= 0.99) setVocalLevel(0.18);
+											} else {
+												setKaraokeOpen(false);
+												setVocalLevel(1);
+											}
+										}}
+									>
+										<Microphone
+											weight={
+												karaokeOpen || vocalLevel < 0.99 ? "fill" : "regular"
+											}
+										/>
+									</button>
+									<button
+										type="button"
+										className="now-dock-btn"
+										aria-label="Abrir fila"
+										onClick={() => go("queue")}
+									>
+										<ListNumbers />
+									</button>
+								</div>
+							</div>
+
 						</section>
 					)}
 					{page === "lastfm" && (
@@ -1708,7 +1716,7 @@ export function Studio() {
 										<label className="setting">
 											<span>
 												Fundo da capa
-												<small>Cores vivas no player</small>
+												<small>Capa desfocada no player</small>
 											</span>
 											<input
 												type="checkbox"

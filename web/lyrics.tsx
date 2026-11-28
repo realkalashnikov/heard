@@ -127,7 +127,8 @@ export function Lyrics({
 	}, [lyrics, prefs.backingVocals, prefs.reducedMotion, prefs.romanization, prefs.repeatCount]);
 
 	const leadOffset = prefs.leadTime ? 0.35 : 0;
-	const current = playing
+	const synced = useMemo(() => lines.some((line) => line.time > 0), [lines]);
+	const current = !synced ? -1 : playing
 		? liveIndex
 		: lineAt(lines, position + leadOffset);
 	const pausedAt = playing ? null : position;
@@ -135,7 +136,7 @@ export function Lyrics({
 	const simpleFill = prefs.reducedMotion;
 
 	useEffect(() => {
-		if (!lines.length) {
+		if (!synced) {
 			setLiveIndex(-1);
 			return;
 		}
@@ -163,7 +164,7 @@ export function Lyrics({
 		}
 		paint();
 		return () => cancelAnimationFrame(frame);
-	}, [controls, playing, lines, pausedAt, leadOffset, simpleFill]);
+	}, [controls, playing, lines, pausedAt, leadOffset, simpleFill, synced]);
 
 	useEffect(() => {
 		if (current < 0) return;
@@ -179,7 +180,7 @@ export function Lyrics({
 				top:
 					el.getBoundingClientRect().top -
 					panel.getBoundingClientRect().top -
-					panel.clientHeight * 0.22,
+					panel.clientHeight * 0.34,
 				behavior,
 			});
 		else el?.scrollIntoView({ block: "center", behavior });
@@ -193,16 +194,18 @@ export function Lyrics({
 			{lines.length ? (
 				<div className="lyrics-lines">
 					{lines.map((line, i) => {
-						const dist = current < 0 ? 0 : Math.abs(i - current);
-						const isActive = i === current;
+						const dist = current < 0 ? i + 1 : Math.abs(i - current);
+						const isActive = synced && i === current;
 						if (prefs.focusMode && current >= 0 && dist > 2) return null;
-						const distTag = isActive
-							? "0"
-							: dist === 1
-								? "1"
-								: dist === 2
-									? "2"
-									: "far";
+						const distTag = !synced
+							? "plain"
+							: isActive
+								? "0"
+								: dist === 1
+									? "1"
+									: dist === 2
+										? "2"
+										: "far";
 						return (
 							<button
 								key={`${i}:${line.time}`}
