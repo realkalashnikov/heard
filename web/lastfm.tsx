@@ -192,8 +192,10 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 	const [period, setPeriod] = useState("1month");
 	const [rows, setRows] = useState<Row[]>([]);
 	const [version, refresh] = useState(0);
+	const [statusCheck, retryStatus] = useState(0);
 	useEffect(() => {
 		let active = true;
+		if (statusCheck > 0) { setAvailable(null); setMessage(""); }
 		void fm<{ configured: boolean }>({ action: "status" })
 			.then((data) => {
 				if (active) setAvailable(data.configured);
@@ -204,7 +206,7 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 		return () => {
 			active = false;
 		};
-	}, []);
+	}, [statusCheck]);
 	useEffect(() => {
 		if (!account) return;
 		let current = true;
@@ -341,10 +343,10 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 				<>
 					{available === false && (
 						<p className="settings-note">
-							O administrador ainda precisa configurar as credenciais do Last.fm
-							no servidor.
+							A API deste ambiente ainda não recebeu as credenciais do Last.fm.
 						</p>
 					)}
+					{(available === false || (available === null && message)) && <button type="button" className="pill" onClick={() => retryStatus(n => n + 1)}>Verificar conexão novamente</button>}
 					{grant && (
 						<div className="connection-actions">
 							<a

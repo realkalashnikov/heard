@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { catalogResponse } from './server/music.ts';
 import { lastfmHandler } from './server/lastfm.ts';
 import { streamHandler } from './server/stream.ts';
@@ -7,6 +7,9 @@ export default defineConfig({
 	plugins: [{
 		name: 'heard-music',
 		configureServer(server) {
+			// Vite loads .env.local for the client, but does not export private keys to Node middleware.
+			const env = loadEnv(server.config.mode, server.config.envDir, ['LASTFM_', 'HEARD_', 'YOUTUBE_', 'MUSIXMATCH_', 'NODELINK_']);
+			for (const [key, value] of Object.entries(env)) process.env[key] ??= value;
 			server.middlewares.use(async (req, res, next) => {
 				const url = new URL(req.url ?? '/', 'http://localhost');
 				if (url.pathname === '/api/lastfm') return lastfmHandler(req, res);
