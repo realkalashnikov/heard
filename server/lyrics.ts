@@ -28,7 +28,8 @@ function matches(
 ) {
 	return (
 		norm(title) === norm(q.title) &&
-		norm(artist) === norm(q.artist) &&
+		(norm(artist) === norm(q.artist) ||
+			(duration && norm(artist) === norm(q.artist.split(", ")[0]))) &&
 		(!duration || !q.duration || Math.abs(q.duration - duration) <= 5)
 	);
 }
@@ -136,42 +137,109 @@ async function deezer(
 				})),
 	};
 }
+let desktopToken: { value: string; expires: number } | undefined;
+
 async function musixmatch(
 	q: Recording,
 	signal: AbortSignal,
 ): Promise<LyricsResult | null> {
-	const apikey = process.env.MUSIXMATCH_API_KEY ?? '';
-	if (!apikey) return null;
 	async function call(method: string, fields: Record<string, string>) {
-		const params = new URLSearchParams({ ...fields, apikey });
+		const params = new URLSearchParams({
+			app_id: "web-desktop-app-v1.0",
+			...fields,
+		});
 		const { message } = await (
 			await request(
-				`https://api.musixmatch.com/ws/1.1/${method}?${params}`,
+				`https://apic-desktop.musixmatch.com/ws/1.1/${method}?${params}`,
 				signal,
 			)
 		).json();
+		if (message?.header?.status_code === 401) desktopToken = undefined;
 		return message?.header?.status_code === 200 ? message.body : null;
 	}
-	const data = await call("matcher.track.get", {
+	if (!desktopToken || desktopToken.expires <= Date.now()) {
+		const token = (await call("token.get", {}))?.user_token;
+		if (typeof token !== "string" || !token) return null;
+		desktopToken = { value: token, expires: Date.now() + 55_000 };
+	}
+	const usertoken = desktopToken.value;
+	const data = await call("macro.subtitles.get", {
+		usertoken,
 		q_track: q.title,
 		q_artist: q.artist,
+		namespace: "lyrics_richsynched",
+		subtitle_format: "mxm",
+		format: "json",
 	});
-	const track = data?.track;
+	const calls = data?.macro_calls;
+	const track = calls?.["matcher.track.get"]?.message?.body?.track;
 	if (
 		!track ||
 		!matches(q, track.track_name, track.artist_name, track.track_length)
 	)
 		return null;
-	const fields = { track_id: String(track.track_id) };
-	const sub = await call("track.subtitle.get", {
-		...fields,
-		subtitle_format: "lrc",
-	});
-	const lines = parseLrc(sub?.subtitle?.subtitle_body ?? "");
-	const plain = lines.length
-		? undefined
-		: (await call("track.lyrics.get", fields))?.lyrics?.lyrics_body;
+	const plain = calls["track.lyrics.get"]?.message?.body?.lyrics?.lyrics_body;
+	const subtitle =
+		calls["track.subtitles.get"]?.message?.body?.subtitle_list?.[0]?.subtitle
+			?.subtitle_body;
+	let lines: LyricLine[] = [];
+	if (subtitle) {
+		const parsed = JSON.parse(subtitle);
+		const rows = Array.isArray(parsed) ? parsed : parsed?.subtitle;
+		if (Array.isArray(rows))
+			lines = rows
+				.filter((row) => row?.text && Number.isFinite(row.time?.total))
+				.map((row) => ({ text: row.text, time: row.time.total }));
+	}
+	if (track.has_richsync)
+		try {
+			const rich = await call("track.richsync.get", {
+				usertoken,
+				track_id: String(track.track_id),
+				commontrack_id: String(track.commontrack_id),
+			});
+			const timed = parseRichsync(rich?.richsync?.richsync_body);
+			if (timed.length) lines = timed;
+		} catch {
+			/* Keep available line timings when richsync is unavailable. */
+		}
 	return { provider: "Musixmatch", lines, plain };
+}
+
+export function parseRichsync(body?: string): LyricLine[] {
+	if (!body) return [];
+	const rows = JSON.parse(body);
+	if (!Array.isArray(rows)) return [];
+	return rows.flatMap((row) => {
+		if (
+			!Number.isFinite(row.ts) ||
+			!Number.isFinite(row.te) ||
+			!Array.isArray(row.l)
+		)
+			return [];
+		const words = row.l.map((part: { c: string; o: number }, i: number) => ({
+			text: part.c,
+			start: row.ts + part.o,
+			end: i + 1 < row.l.length ? row.ts + row.l[i + 1].o : row.te,
+		}));
+		if (
+			!words.length ||
+			words.some(
+				(w: { text: string; start: number; end: number }) =>
+					typeof w.text !== "string" ||
+					!Number.isFinite(w.start) ||
+					!(w.end > w.start),
+			)
+		)
+			return [];
+		return [
+			{
+				time: row.ts,
+				text: row.x || words.map((w: { text: string }) => w.text).join(""),
+				words,
+			},
+		];
+	});
 }
 async function letras(
 	q: Recording,
