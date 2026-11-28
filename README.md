@@ -2,7 +2,17 @@
 
 [Abrir o Heard](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/). Busque músicas, artistas e álbuns no YouTube Music, navegue pelas estantes da página inicial e ouça áudio direto e sem anúncios pelo reprodutor em segundo plano. A disponibilidade de reprodução depende do YouTube e da região.
 
-Favoritas e arquivos importados ficam no dispositivo entre sessões. Inclui fila com ordem aleatória e repetição, letras sincronizadas clicáveis via LRCLIB, salto configurável de segmentos da comunidade via SponsorBlock, temas claro e escuro translúcidos e fundo dinâmico com as cores da capa em **Tocando agora**.
+Favoritas e arquivos importados ficam no dispositivo entre sessões. Em **Tocando agora**, abra **Letras** para acompanhar os versos ou clique numa linha para ouvi-la. O Heard prefere tempos por palavra, depois por linha e, por último, texto simples. Consulta Deezer, LRCLIB e Letras.mus; Musixmatch requer `MUSIXMATCH_API_KEY` no servidor. A disponibilidade depende da gravação e da licença de cada fonte.
+
+Em **Ajustes → Reprodução**, escolha **Sem intervalo** (pré-carrega a próxima faixa), **Crossfade** (até quatro segundos) ou **Automix** (antecipa a mistura quando o final fica mais baixo). Se a plataforma não oferecer leitura do nível de áudio, Automix usa uma transição curta. A continuidade depende do buffer e do decodificador do dispositivo. O SponsorBlock continua configurável por categoria.
+
+| Biblioteca e miniplayer | Capa centralizada |
+| --- | --- |
+| ![Biblioteca no navegador com a barra de reprodução](docs/biblioteca.png) | ![Player com as letras fechadas](docs/player-capa.png) |
+
+![Letras sincronizadas durante a reprodução no navegador](docs/player-letras.png)
+
+![Página inicial no aplicativo Heard para Windows](docs/app-windows.png)
 
 [Configurar Last.fm](docs/integracoes.md): autorização, scrobbles com fila offline, curtidas e histórico em **Ajustes**. Consulte `.env.example` para todas as variáveis suportadas na web, funções serverless e builds nativos.
 
