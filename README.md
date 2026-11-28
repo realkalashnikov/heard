@@ -1,39 +1,56 @@
 # Heard
 
-[Abrir o Heard](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/). Busque músicas, artistas e álbuns no YouTube Music, navegue pelas estantes da página inicial e ouça áudio direto e sem anúncios pelo reprodutor em segundo plano. A disponibilidade de reprodução depende do YouTube e da região.
+Player de música leve e sem anúncios para **web** e **Windows 11**, com catálogo do YouTube Music, letras sincronizadas com modo Karaokê, **Automix com IA (Transition Studio)**, hub **Last.fm** e **Discord Rich Presence** nativo.
 
-Favoritas e arquivos importados ficam no dispositivo entre sessões. Em **Tocando agora**, abra **Letras** para acompanhar os versos ou clique numa linha para ouvi-la. O Heard prefere tempos por palavra, depois por linha e, por último, texto simples. Consulta Deezer, Musixmatch (API desktop), LRCLIB e Letras.mus sem exigir chave pessoal. A disponibilidade depende da gravação e da licença de cada fonte.
+[Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)
 
-Em **Ajustes → Reprodução**, escolha **Sem intervalo** (pré-carrega a próxima faixa), **Crossfade** (até quatro segundos) ou **Automix** (antecipa a mistura quando o final fica mais baixo). Se a plataforma não oferecer leitura do nível de áudio, Automix usa uma transição curta. A continuidade depende do buffer e do decodificador do dispositivo. O SponsorBlock continua configurável por categoria.
-
-| Biblioteca e miniplayer | Capa centralizada |
+| Início e player flutuante | Capa em tela cheia + Karaokê |
 | --- | --- |
-| ![Biblioteca no navegador com a barra de reprodução](docs/biblioteca.png) | ![Player com as letras fechadas](docs/player-capa.png) |
+| ![Página inicial com barra de reprodução flutuante](docs/biblioteca.png) | ![Player em tela cheia com capa e controle Karaokê](docs/player-capa.png) |
 
-![Letras sincronizadas durante a reprodução no navegador](docs/player-letras.png)
+| Letras sincronizadas | Automix · Transition Studio |
+| --- | --- |
+| ![Letras sincronizadas com foco em tempo real](docs/player-letras.png) | ![Transition Studio com análise de BPM e formas de onda](docs/transition-studio.png) |
 
-![Página inicial no aplicativo Heard para Windows](docs/app-windows.png)
+| Ajustes minimalistas | Aplicativo nativo Windows |
+| --- | --- |
+| ![Tela de Ajustes limpa e direta](docs/ajustes.png) | ![Aplicativo Heard no Windows](docs/app-windows.png) |
 
-[Last.fm](docs/integracoes.md) tem aba própria para histórico, perfil, curtidas e rankings. Consulte `.env.example` para as variáveis suportadas na web, funções serverless e builds nativos.
+## Destaques
 
-Use `bun run dev` para abrir o player localmente ou `bun run build` para gerar o site de produção.
+- **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.
+- **Letras sincronizadas + Karaokê**: prefere tempos por palavra, depois por linha e texto simples via YouTube, Musixmatch desktop, Deezer e LRCLIB — sem chave pessoal. Inclui tradução primária e secundária, romanização, modo foco e atenuador vocal Mid-Side em tempo real.
+- **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.
+- **Integrações nativas**:
+  - **[Last.fm](docs/integracoes.md)**: scrobbles, histórico, perfil, curtidas, rankings e gráficos.
+  - **[Discord Rich Presence](docs/presenca-e-controles.md)**: presença nativa no Windows via Discord Social SDK (OAuth2 PKCE) com atividades configuráveis (Ouvindo música, Karaokê, Transition Studio, Last.fm e mais) e controles de mídia do sistema.
+- **Windows 11 translúcido e sync local**: janela sem bordas com DWM Mica/Acrylic e sincronização de preferências entre navegador local e app Windows.
 
-## Desenvolvimento
+## Rodar localmente
 
-[Mapa da arquitetura](docs/arquitetura.md) · [Direção visual](docs/design.md) · [Entregas e pendências](docs/estado.md)
+Requer [Bun 1.4.3](https://bun.sh):
 
-Instale Bun 1.4.3 e rode `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint` e `bun test`. O pacote `packages/core` define modelos do catálogo e regras do SponsorBlock compartilhados entre web e clientes nativos.
+```bash
+bun install --frozen-lockfile
+bun run dev
+```
 
-## Roadmap
+Verificações de qualidade:
 
-Fundação → biblioteca local e primeira beta Windows/web → streaming de áudio direto e interface translúcida → Now Playing e letras → Last.fm → Discord → automix heurístico → automix com ML → Android → personalização e i18n.
-
-Licença: GPL-3.0-only. Sem telemetria.
+```bash
+bun run typecheck
+bun run lint
+bun test
+bun run build
+```
 
 ## Aplicativos nativos
 
-Consulte [as integrações e controles do sistema](docs/presenca-e-controles.md). A presença via Discord Social SDK (OAuth2 PKCE) está disponível no executável Windows; o Android compila como APK de depuração arm64, sem serviço de áudio em segundo plano ou teste em dispositivo físico.
+Consulte [integrações e controles do sistema](docs/presenca-e-controles.md) e `.env.example`.
 
-Windows: o ID pode ser informado em **Ajustes → Discord** ou pré-configurado com `VITE_DISCORD_APPLICATION_ID`. Para gerar o instalador NSIS e o executável portátil, use `bunx tauri build --bundles nsis` e `bunx tauri build --no-bundle` em um host Windows (com `DISCORD_SOCIAL_SDK_ROOT` configurado). O executável sem bundle fica em `src-tauri/target/release/heard.exe`.
+- **Windows**: o Application ID do Discord pode ser ajustado em **Ajustes → Contas → Discord** ou via `VITE_DISCORD_APPLICATION_ID`. Com `DISCORD_SOCIAL_SDK_ROOT` configurado:
+  - Instalador NSIS: `bunx tauri build --bundles nsis`
+  - Executável portátil: `bunx tauri build --no-bundle` (`src-tauri/target/release/heard.exe`)
+- **Android**: `bunx tauri android build --debug --apk --target aarch64 --ci` gera `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk` (APK de depuração arm64; exige `ANDROID_HOME`/NDK e testes em dispositivo físico).
 
-Android: `bunx tauri android build --debug --apk --target aarch64 --ci`. A saída local é `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`. APKs de publicação exigem assinatura própria e testes de reprodução no dispositivo.
+Licença: **GPL-3.0-only**. Sem telemetria.

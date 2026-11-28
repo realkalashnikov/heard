@@ -9,15 +9,23 @@ import {
 	Queue,
 	SpinnerGap,
 } from "@phosphor-icons/react";
-import { clock, type Entry, type Kind } from "../packages/core/src/catalog";
+import {
+	clock,
+	type Entry,
+	type Kind,
+	upgradeCoverUrl,
+} from "../packages/core/src/catalog";
 
 export const hosted =
 	import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") ||
 	"https://realkalashnikov-heard.vercel.app";
 export const backend =
 	import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") ||
+	(typeof location !== "undefined" &&
 	(location.protocol === "tauri:" ||
-	["tauri.localhost", "realkalashnikov.github.io"].includes(location.hostname)
+		["tauri.localhost", "realkalashnikov.github.io"].includes(
+			location.hostname,
+		))
 		? hosted
 		: "");
 
@@ -84,7 +92,9 @@ export function Art({
 	large?: boolean;
 }) {
 	const [failed, setFailed] = useState("");
-	const url = entry?.cover;
+	const raw = entry?.cover;
+	const hiRes = upgradeCoverUrl(raw, large ? 1080 : 544);
+	const url = hiRes && failed !== hiRes ? hiRes : raw;
 	return (
 		<span
 			className={`artwork ${entry?.kind === "artist" ? "round" : ""} ${large ? "large" : ""}`}

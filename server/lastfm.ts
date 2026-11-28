@@ -291,7 +291,26 @@ export async function lastfmAction(
 			fields.period = periods.has(String(input.period))
 				? String(input.period)
 				: "overall";
-		if (method !== "user.getInfo") fields.limit = "20";
+		if (method !== "user.getInfo") fields.limit = "50";
+		if (method === "user.getRecentTracks") {
+			for (const [key, max] of Object.entries({
+				page: 1_000_000,
+				limit: 200,
+				from: 0x7fffffff,
+				to: 0x7fffffff,
+			})) {
+				if (input[key] === undefined) continue;
+				const value = input[key];
+				if (
+					typeof value !== "number" ||
+					!Number.isSafeInteger(value) ||
+					value < 1 ||
+					value > max
+				)
+					throw new Failure(400, "Página ou intervalo inválido.");
+				fields[key] = String(value);
+			}
+		}
 		return { data: await call(method, fields) };
 	}
 	throw new Failure(400, "Ação desconhecida.");

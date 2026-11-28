@@ -21,7 +21,7 @@ fn main() {
             .include(root.join("include"))
             .warnings(false);
         if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-            build.flag("/EHsc");
+            build.flag("/EHsc").flag("/utf-8");
         }
         build.compile("heard_discord_social");
 

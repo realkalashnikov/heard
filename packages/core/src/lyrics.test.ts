@@ -12,7 +12,7 @@ test("refrões repetidos preservam os tempos; sincronização ganha de texto sim
 	expect(
 		bestLyrics([
 			null,
-			{ provider: "Letras.mus", lines: [], plain: "refrão" },
+			{ provider: "Musixmatch", lines: [], plain: "refrão" },
 			synced,
 		]),
 	).toBe(synced);

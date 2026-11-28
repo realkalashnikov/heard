@@ -1,4 +1,7 @@
 import type { Entry } from "../packages/core/src/catalog";
+import { scheduleProfilePush, SYNC_KEYS } from "./sync";
+
+const SYNC_SET = new Set<string>(SYNC_KEYS);
 
 export function readPreference<T>(key: string, fallback: T): T {
 	try {
@@ -9,9 +12,37 @@ export function readPreference<T>(key: string, fallback: T): T {
 		return fallback;
 	}
 }
+export type PlayRecord = {
+	entry: Entry;
+	plays: number;
+	lastAt: number;
+};
+
+export function readRecentPlays(): PlayRecord[] {
+	const raw = readPreference<PlayRecord[]>("recent-plays", []);
+	return Array.isArray(raw) ? raw.filter((r) => r?.entry?.id) : [];
+}
+
+export function recordListen(entry: Entry): PlayRecord[] {
+	if (entry.kind !== "song") return readRecentPlays();
+	const current = readRecentPlays();
+	const existing = current.find((r) => r.entry.id === entry.id);
+	const next: PlayRecord[] = [
+		{
+			entry,
+			plays: (existing?.plays ?? 0) + 1,
+			lastAt: Date.now(),
+		},
+		...current.filter((r) => r.entry.id !== entry.id),
+	].slice(0, 30);
+	remember("recent-plays", next);
+	return next;
+}
+
 export function remember(key: string, value: unknown) {
 	try {
 		localStorage.setItem(`heard:${key}`, JSON.stringify(value));
+		if (SYNC_SET.has(key)) scheduleProfilePush();
 	} catch {
 		/* private browsing */
 	}

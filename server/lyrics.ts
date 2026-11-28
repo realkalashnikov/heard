@@ -1,7 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
 	bestLyrics,
+	hasNonLatinScript,
+	isBackingVocalLine,
+	needsServerRomanization,
 	parseLrc,
+	romanizeOffline,
 	type LyricsResult,
 	type LyricLine,
 } from "../packages/core/src/lyrics.js";
@@ -20,18 +24,26 @@ const norm = (s: string) =>
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}]+/gu, " ")
 		.trim();
-function matches(
+const stripFeat = (s: string) =>
+	s.replace(/\s*[([](?:feat\.?|ft\.?|featuring)\s+[^)\]]+[)\]]/gi, "").trim();
+export function matches(
 	q: Recording,
 	title: string,
 	artist: string,
 	duration?: number,
 ) {
-	return (
-		norm(title) === norm(q.title) &&
-		(norm(artist) === norm(q.artist) ||
-			(duration && norm(artist) === norm(q.artist.split(", ")[0]))) &&
-		(!duration || !q.duration || Math.abs(q.duration - duration) <= 5)
-	);
+	const closeDuration =
+		!duration || !q.duration || Math.abs(q.duration - duration) <= 5;
+	if (!closeDuration) return false;
+	const exactTitle = norm(title) === norm(q.title);
+	const featTitle =
+		Boolean(duration && q.duration) &&
+		norm(stripFeat(title)) === norm(stripFeat(q.title));
+	const primaryArtist = norm(q.artist.split(/,\s*|\s*&\s*/)[0] ?? q.artist);
+	const artistMatch =
+		norm(artist) === norm(q.artist) ||
+		(Boolean(duration) && norm(artist) === primaryArtist);
+	return (exactTitle || featTitle) && artistMatch;
 }
 async function request(
 	url: string,
@@ -42,23 +54,56 @@ async function request(
 	if (!res.ok) throw new Error("Provedor indisponível");
 	return res;
 }
+type LrcRow = {
+	trackName?: string;
+	artistName?: string;
+	duration?: number;
+	syncedLyrics?: string;
+	plainLyrics?: string;
+	instrumental?: boolean;
+};
 async function lrclib(
 	q: Recording,
 	signal: AbortSignal,
-): Promise<LyricsResult> {
+): Promise<LyricsResult | null> {
 	const params = new URLSearchParams({
 		artist_name: q.artist,
 		track_name: q.title,
 	});
 	if (q.duration) params.set("duration", String(q.duration));
 	if (q.album) params.set("album_name", q.album);
-	const data = await (
-		await request(`https://lrclib.net/api/get?${params}`, signal)
+	try {
+		const data: LrcRow = await (
+			await request(`https://lrclib.net/api/get?${params}`, signal)
+		).json();
+		const lines = parseLrc(data.syncedLyrics ?? "");
+		const plain =
+			data.plainLyrics || (data.instrumental ? "Faixa instrumental." : "");
+		if (lines.length || plain) return { provider: "LRCLIB", lines, plain };
+	} catch {
+		/* Fall back to filtered LRCLIB search when album or featuring tags differ. */
+	}
+	const search = new URLSearchParams({
+		track_name: stripFeat(q.title),
+		artist_name: q.artist.split(/,\s*|\s*&\s*/)[0] ?? q.artist,
+	});
+	const rows: LrcRow[] = await (
+		await request(`https://lrclib.net/api/search?${search}`, signal)
 	).json();
+	if (!Array.isArray(rows)) return null;
+	const valid = rows.filter(
+		(r) =>
+			r.trackName &&
+			r.artistName &&
+			matches(q, r.trackName, r.artistName, r.duration),
+	);
+	const picked = valid.find((r) => r.syncedLyrics) ?? valid[0];
+	if (!picked) return null;
 	return {
 		provider: "LRCLIB",
-		lines: parseLrc(data.syncedLyrics ?? ""),
-		plain: data.plainLyrics || (data.instrumental ? "Faixa instrumental." : ""),
+		lines: parseLrc(picked.syncedLyrics ?? ""),
+		plain:
+			picked.plainLyrics || (picked.instrumental ? "Faixa instrumental." : ""),
 	};
 }
 type DeezerLyrics = {
@@ -112,19 +157,21 @@ async function deezer(
 	const timed = lyric.synchronizedLines ?? [];
 	const lines: LyricLine[] = (lyric.synchronizedWordByWordLines ?? [])
 		.filter((l) => l.words?.length)
-		.map((l) => ({
-			time: l.start / 1000,
-			text: l.words.map((w) => w.word).join(" "),
-			words: l.words
-				.filter((w) => w.end > w.start)
-				.map((w) => ({
-					text: w.word,
+		.map((l) => {
+			const valid = l.words.filter((w) => w.end > w.start);
+			return {
+				time: l.start / 1000,
+				text: l.words.map((w) => w.word).join(" "),
+				words: valid.map((w, idx) => ({
+					text: idx < valid.length - 1 ? `${w.word} ` : w.word,
 					start: w.start / 1000,
 					end: w.end / 1000,
 				})),
-			translation: timed.find((t) => Number(t.milliseconds) === Number(l.start))
-				?.lineTranslated,
-		}));
+				translation: timed.find(
+					(t) => Number(t.milliseconds) === Number(l.start),
+				)?.lineTranslated,
+			};
+		});
 	return {
 		provider: "Deezer",
 		plain: lyric.text,
@@ -138,6 +185,14 @@ async function deezer(
 	};
 }
 let desktopToken: { value: string; expires: number } | undefined;
+const desktopGuid = crypto.randomUUID();
+const desktopHeaders = {
+	accept: "application/json",
+	"user-agent":
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+	cookie:
+		"AWSELB=unknown; x-mxm-user-id=undefined; x-mxm-token-guid=undefined; mxm-encrypted-token=",
+};
 
 async function musixmatch(
 	q: Recording,
@@ -146,12 +201,14 @@ async function musixmatch(
 	async function call(method: string, fields: Record<string, string>) {
 		const params = new URLSearchParams({
 			app_id: "web-desktop-app-v1.0",
+			guid: desktopGuid,
 			...fields,
 		});
 		const { message } = await (
 			await request(
 				`https://apic-desktop.musixmatch.com/ws/1.1/${method}?${params}`,
 				signal,
+				{ headers: desktopHeaders },
 			)
 		).json();
 		if (message?.header?.status_code === 401) desktopToken = undefined;
@@ -159,14 +216,20 @@ async function musixmatch(
 	}
 	if (!desktopToken || desktopToken.expires <= Date.now()) {
 		const token = (await call("token.get", {}))?.user_token;
-		if (typeof token !== "string" || !token) return null;
+		// Musixmatch returns an all-zero decoy token when desktop access is restricted.
+		if (
+			typeof token !== "string" ||
+			!token ||
+			/^0{6,}|UpgradeOnly/i.test(token)
+		)
+			return null;
 		desktopToken = { value: token, expires: Date.now() + 55_000 };
 	}
 	const usertoken = desktopToken.value;
 	const data = await call("macro.subtitles.get", {
 		usertoken,
-		q_track: q.title,
-		q_artist: q.artist,
+		q_track: stripFeat(q.title),
+		q_artist: q.artist.split(/,\s*|\s*&\s*/)[0] ?? q.artist,
 		namespace: "lyrics_richsynched",
 		subtitle_format: "mxm",
 		format: "json",
@@ -214,87 +277,170 @@ export function parseRichsync(body?: string): LyricLine[] {
 		if (
 			!Number.isFinite(row.ts) ||
 			!Number.isFinite(row.te) ||
+			!(row.te > row.ts) ||
 			!Array.isArray(row.l)
 		)
 			return [];
-		const words = row.l.map((part: { c: string; o: number }, i: number) => ({
-			text: part.c,
-			start: row.ts + part.o,
-			end: i + 1 < row.l.length ? row.ts + row.l[i + 1].o : row.te,
-		}));
-		if (
-			!words.length ||
-			words.some(
-				(w: { text: string; start: number; end: number }) =>
-					typeof w.text !== "string" ||
-					!Number.isFinite(w.start) ||
-					!(w.end > w.start),
-			)
-		)
-			return [];
+		const words: { text: string; start: number; end: number }[] = [];
+		for (let i = 0; i < row.l.length; i++) {
+			const part = row.l[i] as { c?: unknown; o?: unknown };
+			if (typeof part?.c !== "string" || !Number.isFinite(part?.o)) return [];
+			const start = row.ts + Number(part.o);
+			const next =
+				i + 1 < row.l.length && Number.isFinite(row.l[i + 1]?.o)
+					? row.ts + Number(row.l[i + 1].o)
+					: row.te;
+			if (!part.c.trim()) {
+				const prev = words.at(-1);
+				if (prev) prev.text += part.c;
+				continue;
+			}
+			const end = next > start ? next : Math.max(start + 0.04, row.te);
+			words.push({ text: part.c, start, end });
+		}
+		if (!words.length) return [];
 		return [
 			{
 				time: row.ts,
-				text: row.x || words.map((w: { text: string }) => w.text).join(""),
+				text: row.x || words.map((w) => w.text).join(""),
 				words,
 			},
 		];
 	});
 }
-async function letras(
-	q: Recording,
+
+const VALID_LANGS = new Set(["pt", "en", "es", "fr", "de", "it", "ja", "ko", "zh-CN"]);
+
+async function gtxBatch(
+	lines: string[],
+	targetLang: string,
+	needRom: boolean,
 	signal: AbortSignal,
-): Promise<LyricsResult | null> {
-	const params = new URLSearchParams({
-		q: `${q.title} ${q.artist}`,
-		wt: "json",
-		callback: "LetrasSug",
-	});
-	const raw = await (
-		await request(`https://solr.sscdn.co/letras/m1/?${params}`, signal)
-	).text();
-	const data = JSON.parse(
-		raw
-			.trim()
-			.replace(/^LetrasSug\(/, "")
-			.replace(/\);?$/, ""),
-	);
-	const doc = data.response?.docs?.find(
-		(d: { t: string; txt: string; art: string }) =>
-			String(d.t) === "2" && matches(q, d.txt, d.art),
-	);
-	if (!doc || ![doc.dns, doc.url].every((s) => /^[\w-]+$/.test(s))) return null;
-	const html = await (
-		await request(`https://www.letras.mus.br/${doc.dns}/${doc.url}/`, signal)
-	).text();
-	const plain = html
-		.match(/<div class="lyric-original[^>]*">([\s\S]*?)<\/div>/i)?.[1]
-		.replace(/<br\s*\/?>|<\/p>/gi, "\n")
-		.replace(/<[^>]+>/g, "")
-		.replace(/&amp;/g, "&")
-		.trim();
-	const meta = html.match(
-		/_omq\.push\(\['ui\/lyric',\s*({[\s\S]*?})\s*,/i,
-	)?.[1];
-	const lines: LyricLine[] = [];
-	if (meta)
+): Promise<{ translated: string[]; romanized: string[]; sourceLang?: string }> {
+	const translated = new Array<string>(lines.length).fill("");
+	const romanized = new Array<string>(lines.length).fill("");
+	let sourceLang: string | undefined;
+
+	// Pack lines into <= 2800-char chunks separated by newline so 1-2 HTTP calls cover an entire song.
+	const chunks: { start: number; items: string[] }[] = [];
+	let cur: string[] = [];
+	let curLen = 0;
+	let startIdx = 0;
+	for (let i = 0; i < lines.length; i++) {
+		const clean = lines[i].replace(/\r?\n/g, " ").trim();
+		if (cur.length && curLen + clean.length + 1 > 2800) {
+			chunks.push({ start: startIdx, items: cur });
+			cur = [];
+			curLen = 0;
+			startIdx = i;
+		}
+		cur.push(clean || " ");
+		curLen += clean.length + 1;
+	}
+	if (cur.length) chunks.push({ start: startIdx, items: cur });
+
+	for (const chunk of chunks) {
+		const params = new URLSearchParams({
+			client: "gtx",
+			sl: "auto",
+			tl: targetLang,
+			q: chunk.items.join("\n"),
+		});
+		params.append("dt", "t");
+		if (needRom) params.append("dt", "rm");
 		try {
-			const { ID, YoutubeID } = JSON.parse(meta);
-			if (/^\d+$/.test(String(ID)) && q.id && YoutubeID === q.id) {
-				const sub = await (
-					await request(
-						`https://www.letras.mus.br/api/v2/subtitle/${ID}/${YoutubeID}/`,
-						signal,
-					)
-				).json();
-				for (const [text, start] of JSON.parse(sub.Original.Subtitle))
-					if (typeof text === "string" && Number.isFinite(Number(start)))
-						lines.push({ time: Number(start), text });
+			const res = await fetch(
+				`https://translate.googleapis.com/translate_a/single?${params}`,
+				{ signal },
+			);
+			if (!res.ok) continue;
+			const data = (await res.json()) as unknown[];
+			if (typeof data[2] === "string" && !sourceLang) sourceLang = data[2];
+			const segments = Array.isArray(data[0]) ? (data[0] as unknown[][]) : [];
+			const transJoined = segments
+				.map((seg) => (typeof seg[0] === "string" ? seg[0] : ""))
+				.join("");
+			const romJoined = segments
+				.map((seg) => (typeof seg[3] === "string" ? seg[3] : ""))
+				.join("");
+			const tRows = transJoined.split("\n");
+			const rRows = romJoined ? romJoined.split("\n") : [];
+			for (let j = 0; j < chunk.items.length; j++) {
+				const idx = chunk.start + j;
+				if (tRows[j]?.trim()) translated[idx] = tRows[j].trim();
+				if (rRows[j]?.trim()) romanized[idx] = rRows[j].trim();
 			}
 		} catch {
-			/* original text remains available without subtitles */
+			/* Optional enrichment; keep original synced lyrics intact. */
 		}
-	return { provider: "Letras.mus", lines, plain };
+	}
+	return { translated, romanized, sourceLang };
+}
+
+async function enrichLyrics(
+	lyrics: LyricsResult,
+	opts: { lang: string; lang2: string; romanize: boolean },
+	signal: AbortSignal,
+): Promise<LyricsResult> {
+	if (!lyrics.lines.length) return lyrics;
+	const lines = lyrics.lines.map((line) => ({
+		...line,
+		backing: line.backing ?? (isBackingVocalLine(line.text) || undefined),
+	}));
+
+	const texts = lines.map((l) => l.text);
+	const anyNonLatin = texts.some((t) => hasNonLatinScript(t));
+	const wantServerRom = opts.romanize && texts.some((t) => needsServerRomanization(t));
+	const wantLang1 = VALID_LANGS.has(opts.lang) ? opts.lang : "";
+	const wantLang2 =
+		VALID_LANGS.has(opts.lang2) && opts.lang2 !== wantLang1 ? opts.lang2 : "";
+
+	let sourceLang: string | undefined;
+	if (wantLang1 || wantServerRom) {
+		const target = wantLang1 || "en";
+		const primary = await gtxBatch(texts, target, wantServerRom, signal);
+		sourceLang = primary.sourceLang;
+		const sameAsPrimary =
+			sourceLang &&
+			wantLang1 &&
+			sourceLang.toLowerCase().split("-")[0] === wantLang1.toLowerCase().split("-")[0];
+		for (let i = 0; i < lines.length; i++) {
+			if (wantLang1 && !sameAsPrimary && primary.translated[i]) {
+				const t = primary.translated[i];
+				if (t.toLowerCase() !== lines[i].text.trim().toLowerCase()) {
+					lines[i].translation = t;
+				}
+			}
+			if (opts.romanize && primary.romanized[i]) {
+				lines[i].romanization = primary.romanized[i];
+			}
+		}
+	}
+
+	if (wantLang2) {
+		const secondary = await gtxBatch(texts, wantLang2, false, signal);
+		const src = sourceLang ?? secondary.sourceLang;
+		const sameAsSecondary =
+			src && src.toLowerCase().split("-")[0] === wantLang2.toLowerCase().split("-")[0];
+		if (!sameAsSecondary) {
+			for (let i = 0; i < lines.length; i++) {
+				const t = secondary.translated[i];
+				if (t && t.toLowerCase() !== lines[i].text.trim().toLowerCase()) {
+					lines[i].secondaryTranslation = t;
+				}
+			}
+		}
+	}
+
+	if (opts.romanize && anyNonLatin) {
+		for (const line of lines) {
+			if (!line.romanization && hasNonLatinScript(line.text)) {
+				line.romanization = romanizeOffline(line.text);
+			}
+		}
+	}
+
+	return { ...lyrics, lines, sourceLang };
 }
 
 export async function lyricsHandler(req: IncomingMessage, res: ServerResponse) {
@@ -320,11 +466,20 @@ export async function lyricsHandler(req: IncomingMessage, res: ServerResponse) {
 		return res.writeHead(400).end();
 	const signal = AbortSignal.timeout(6500);
 	const results = await Promise.all(
-		[deezer, musixmatch, lrclib, letras].map((provider) =>
+		[deezer, musixmatch, lrclib].map((provider) =>
 			provider(q, signal).catch(() => null),
 		),
 	);
-	const lyrics = bestLyrics(results);
+	let lyrics = bestLyrics(results);
+	if (lyrics) {
+		const lang = p.get("lang")?.trim() ?? "";
+		const lang2 = p.get("lang2")?.trim() ?? "";
+		const romanize = p.get("romanize") === "1";
+		if (lang || lang2 || romanize) {
+			const enrichSignal = AbortSignal.timeout(3500);
+			lyrics = await enrichLyrics(lyrics, { lang, lang2, romanize }, enrichSignal);
+		}
+	}
 	res.setHeader("Content-Type", "application/json");
 	if (lyrics)
 		res.setHeader("Cache-Control", "public, max-age=300, s-maxage=3600");

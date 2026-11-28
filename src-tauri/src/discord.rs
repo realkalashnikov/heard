@@ -28,6 +28,7 @@ unsafe extern "C" {
     fn heard_discord_token_revoked() -> bool;
     fn heard_discord_error() -> Wide;
     fn heard_discord_ready() -> bool;
+    fn heard_discord_user() -> Wide;
     fn heard_discord_poll();
 }
 
@@ -42,10 +43,18 @@ pub(crate) struct Song {
 }
 
 #[derive(Serialize)]
+pub(crate) struct DiscordUser {
+    display_name: String,
+    username: String,
+    avatar: Option<String>,
+}
+
+#[derive(Serialize)]
 pub(crate) struct DiscordStatus {
     connected: bool,
     message: String,
     error: Option<String>,
+    user: Option<DiscordUser>,
 }
 
 pub(crate) struct SocialState {
@@ -70,12 +79,19 @@ pub(crate) fn state() -> Connection {
     })
 }
 
-fn credential_target() -> Vec<u16> {
-    TARGET.encode_utf16().chain(Some(0)).collect()
+fn credential_target(app_id: &str) -> Vec<u16> {
+    if app_id.is_empty() {
+        TARGET.encode_utf16().chain(Some(0)).collect()
+    } else {
+        format!("{TARGET}.{app_id}")
+            .encode_utf16()
+            .chain(Some(0))
+            .collect()
+    }
 }
 
-fn read_token() -> Option<String> {
-    let target = credential_target();
+fn read_token(app_id: &str) -> Option<String> {
+    let target = credential_target(app_id);
     let mut raw = std::ptr::null_mut();
     if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut raw) } == 0 || raw.is_null() {
         return None;
@@ -101,11 +117,11 @@ fn read_token() -> Option<String> {
     token
 }
 
-fn save_token(token: &str) -> Result<(), String> {
+fn save_token(app_id: &str, token: &str) -> Result<(), String> {
     if token.is_empty() || token.len() > 4096 || token.bytes().any(|byte| byte.is_ascii_control()) {
         return Err("Refresh token Discord inválido.".into());
     }
-    let target = credential_target();
+    let target = credential_target(app_id);
     let mut blob = token.as_bytes().to_vec();
     let credential = CREDENTIALW {
         Flags: 0,
@@ -129,9 +145,13 @@ fn save_token(token: &str) -> Result<(), String> {
         .ok_or_else(|| "Não foi possível salvar autorização no Cofre do Windows.".into())
 }
 
-fn delete_token() {
-    let target = credential_target();
+fn delete_token(app_id: &str) {
+    let target = credential_target(app_id);
     unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
+    if !app_id.is_empty() {
+        let legacy = credential_target("");
+        unsafe { CredDeleteW(legacy.as_ptr(), CRED_TYPE_GENERIC, 0) };
+    }
 }
 
 fn wide(value: &str) -> Vec<u16> {
@@ -155,14 +175,41 @@ fn close_native() {
 
 fn sync_token(state: &mut SocialState) -> Result<(), String> {
     if unsafe { heard_discord_token_revoked() } && state.saved_token.take().is_some() {
-        delete_token();
+        delete_token(&state.application_id);
     }
     let token = unsafe { read_wide(heard_discord_refresh_token()) };
     if !token.is_empty() && state.saved_token.as_deref() != Some(token.as_str()) {
-        save_token(&token)?;
+        save_token(&state.application_id, &token)?;
         state.saved_token = Some(token);
     }
     Ok(())
+}
+
+fn native_user() -> Option<DiscordUser> {
+    let raw = unsafe { read_wide(heard_discord_user()) };
+    if raw.is_empty() {
+        return None;
+    }
+    let mut lines = raw.split('\n');
+    let display_name = lines.next().unwrap_or("").trim().to_string();
+    let username = lines.next().unwrap_or("").trim().to_string();
+    let avatar = lines
+        .next()
+        .map(str::trim)
+        .filter(|url| url.starts_with("https://"))
+        .map(String::from);
+    if display_name.is_empty() && username.is_empty() {
+        return None;
+    }
+    Some(DiscordUser {
+        display_name: if display_name.is_empty() {
+            username.clone()
+        } else {
+            display_name
+        },
+        username,
+        avatar,
+    })
 }
 
 fn native_error() -> Option<String> {
@@ -189,10 +236,9 @@ pub(crate) async fn discord_presence(
         state.enabled = false;
         state.auth_halted = false;
         state.has_song = false;
-        state.application_id.clear();
-        state.saved_token = None;
-        delete_token();
-        return Ok("Presença Discord desativada e autorização removida.".into());
+        // Keep refresh token in Windows Credential Manager so re-enabling or restarting never forces re-login;
+        // token is only wiped when Discord explicitly revokes it (invalid_grant).
+        return Ok("Presença Discord desativada.".into());
     }
 
     if !(17..=20).contains(&application_id.len())
@@ -256,7 +302,7 @@ pub(crate) async fn discord_presence(
     let saved = if state.started {
         state.saved_token.clone()
     } else {
-        let loaded = read_token();
+        let loaded = read_token(&application_id);
         state.saved_token = loaded.clone();
         loaded
     };
@@ -274,7 +320,8 @@ pub(crate) async fn discord_presence(
     }
     if let Some(error) = native_error() {
         state.started = false;
-        state.auth_halted = true;
+        // Transient failures keep retrying with the saved token; only a missing/revoked token waits for the user.
+        state.auth_halted = state.saved_token.is_none();
         return Err(error);
     }
     if unsafe { heard_discord_ready() } {
@@ -302,7 +349,7 @@ pub(crate) fn poll(connection: &Connection) {
             state.enabled = false;
         } else if native_error().is_some() {
             state.started = false;
-            state.auth_halted = true;
+            state.auth_halted = state.saved_token.is_none();
         }
     }
 }
@@ -316,31 +363,35 @@ pub(crate) fn discord_status(app: tauri::AppHandle) -> Result<DiscordStatus, Str
             connected: false,
             message: error.clone(),
             error: Some(error),
+            user: None,
         });
     }
     if unsafe { heard_discord_ready() } {
         return Ok(DiscordStatus {
             connected: true,
             message: if state.has_song {
-                "Presença enviada pelo Discord Social SDK."
+                "Presença ativa no Discord."
             } else {
-                "Discord conectado. Aguardando reprodução."
+                "Discord conectado."
             }
             .into(),
             error: None,
+            user: native_user(),
         });
     }
     if state.started {
         return Ok(DiscordStatus {
             connected: false,
-            message: "Aguardando autorização ou conexão Discord…".into(),
+            message: "Aguardando autorização no Discord…".into(),
             error: None,
+            user: None,
         });
     }
     Ok(DiscordStatus {
         connected: false,
-        message: "Discord desconectado.".into(),
+        message: "Desconectado.".into(),
         error: None,
+        user: None,
     })
 }
 

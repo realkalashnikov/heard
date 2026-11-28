@@ -8,8 +8,106 @@ import {
 	nextSponsorSkip,
 	parseSponsorSegments,
 } from "../packages/core/src/sponsorblock";
+import { analyzeEntry, type HeardMix, planMix } from "./automix";
 import { readPreference, remember } from "./library";
-import { prepare, tailMeter, type Transition } from "./transition";
+import {
+	type PreparedDeck,
+	prepare,
+	tailMeter,
+	type Transition,
+} from "./transition";
+
+export type QueueItem = { key: string; track: Entry; auto?: boolean };
+
+type SavedSession = {
+	queue: QueueItem[];
+	key: string;
+	position: number;
+	playing: boolean;
+};
+
+type LiveDeckSlot = {
+	key: string;
+	deck: PreparedDeck;
+};
+
+const SESSION_KEY = "heard:session-playback";
+const liveGlobal = globalThis as typeof globalThis & {
+	__heardLiveDeck?: LiveDeckSlot;
+};
+
+function readSession(): SavedSession | null {
+	try {
+		const raw =
+			sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as Partial<SavedSession>;
+		if (!Array.isArray(parsed.queue) || typeof parsed.key !== "string") {
+			return null;
+		}
+		return {
+			queue: parsed.queue,
+			key: parsed.key,
+			position:
+				typeof parsed.position === "number" && Number.isFinite(parsed.position)
+					? Math.max(0, parsed.position)
+					: 0,
+			playing: Boolean(parsed.playing),
+		};
+	} catch {
+		return null;
+	}
+}
+
+function writeSession(patch: Partial<SavedSession>) {
+	try {
+		const prev = readSession() ?? {
+			queue: [],
+			key: "",
+			position: 0,
+			playing: false,
+		};
+		const next: SavedSession = {
+			queue: patch.queue ?? prev.queue,
+			key: patch.key ?? prev.key,
+			position: patch.position ?? prev.position,
+			playing: patch.playing ?? prev.playing,
+		};
+		const serialized = JSON.stringify({
+			...next,
+			queue: next.queue.map((item) =>
+				item.track.source === "local"
+					? { ...item, track: { ...item.track, cover: undefined } }
+					: item,
+			),
+		});
+		sessionStorage.setItem(SESSION_KEY, serialized);
+		localStorage.setItem(SESSION_KEY, serialized);
+	} catch {
+		/* Ignore storage quota issues. */
+	}
+}
+
+let pendingRestore: { key: string; position: number; playing: boolean } | null =
+	(() => {
+		const saved = readSession();
+		if (!saved || !saved.key) return null;
+		return {
+			key: saved.key,
+			position: saved.position,
+			playing: saved.playing,
+		};
+	})();
+
+function bpmMatchRate(bpmA: number, bpmB: number) {
+	if (!bpmA || !bpmB) return 1;
+	const candidates = [bpmA / bpmB, (2 * bpmA) / bpmB, bpmA / (2 * bpmB)];
+	let best = candidates[0];
+	for (const c of candidates) {
+		if (Math.abs(c - 1) < Math.abs(best - 1)) best = c;
+	}
+	return Math.max(0.92, Math.min(1.08, best));
+}
 
 export type Transport = {
 	position(): number;
@@ -27,14 +125,16 @@ export type TransportEvent = {
 export type RepeatMode = "off" | "all" | "one";
 export type DeckProps = {
 	itemKey: string;
-	next?: { key: string; track: Entry };
+	next?: QueueItem;
 	transition: Transition;
 	onAdvance: (key: string) => void;
+	onMix: (mix: HeardMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
 	onNotice?: (message: string) => void;
 	controls: React.RefObject<Transport | null>;
 	volume: number;
+	vocalLevel: number;
 	skipPromotions: boolean;
 	sponsorCategories: SponsorCategory[];
 };
@@ -44,11 +144,13 @@ export function AudioDeck({
 	next,
 	transition,
 	onAdvance,
+	onMix,
 	track,
 	controls,
 	onEvent,
 	onNotice,
 	volume,
+	vocalLevel,
 	skipPromotions,
 	sponsorCategories,
 }: DeckProps) {
@@ -59,13 +161,17 @@ export function AudioDeck({
 	const tail = useRef<{
 		deck: ReturnType<typeof prepare>;
 		duration: number;
+		mix: HeardMix | null;
+		startedAt: number;
+		audioClock: boolean;
 	} | null>(null);
-	const plan = useRef({ next, transition, onAdvance });
-	plan.current = { next, transition, onAdvance };
+	const plan = useRef({ next, transition, onAdvance, onMix });
+	plan.current = { next, transition, onAdvance, onMix };
 	const latest = useRef({
 		onEvent,
 		onNotice,
 		volume,
+		vocalLevel,
 		skipPromotions,
 		sponsorCategories,
 	});
@@ -73,10 +179,12 @@ export function AudioDeck({
 		onEvent,
 		onNotice,
 		volume,
+		vocalLevel,
 		skipPromotions,
 		sponsorCategories,
 	};
 	const syncVolumeRef = useRef<((value: number) => void) | null>(null);
+	const syncVocalRef = useRef<((value: number) => void) | null>(null);
 	const refreshSponsorRef = useRef<
 		((enabled: boolean, categories: SponsorCategory[]) => void) | null
 	>(null);
@@ -86,43 +194,122 @@ export function AudioDeck({
 	}, [volume]);
 
 	useEffect(() => {
+		syncVocalRef.current?.(vocalLevel);
+	}, [vocalLevel]);
+
+	useEffect(() => {
 		refreshSponsorRef.current?.(skipPromotions, sponsorCategories);
 	}, [skipPromotions, sponsorCategories]);
 
 	useEffect(() => {
 		let active = true;
 		const prepared = spare.current;
-		const deck = prepared?.key === itemKey ? prepared.deck : prepare(track);
+		const hotDeck =
+			liveGlobal.__heardLiveDeck?.key === itemKey
+				? liveGlobal.__heardLiveDeck.deck
+				: null;
+		const deck =
+			hotDeck ?? (prepared?.key === itemKey ? prepared.deck : prepare(track));
 		if (prepared && prepared.deck !== deck) prepared.deck.close();
-		spare.current = null;
-		const audio = deck.audio;
 		let fading = tail.current;
 		tail.current = null;
+		// CRITICAL: Never close the outgoing deck while it is still fading out in `fading`!
+		if (
+			liveGlobal.__heardLiveDeck &&
+			liveGlobal.__heardLiveDeck.deck !== deck &&
+			liveGlobal.__heardLiveDeck.deck !== fading?.deck
+		) {
+			liveGlobal.__heardLiveDeck.deck.close();
+		}
+		liveGlobal.__heardLiveDeck = { key: itemKey, deck };
+		spare.current = null;
+		const audio = deck.audio;
+		deck.setVocalLevel(latest.current.vocalLevel);
+		const restore =
+			!hotDeck && pendingRestore?.key === itemKey ? pendingRestore : null;
+		if (restore) pendingRestore = null;
+		let restoreApplied = false;
+		let unlockGesture: (() => void) | null = null;
+		const clearUnlock = () => {
+			if (!unlockGesture) return;
+			window.removeEventListener("pointerdown", unlockGesture);
+			window.removeEventListener("keydown", unlockGesture);
+			unlockGesture = null;
+		};
+		const tryAutoPlay = () => {
+			void audio.play().catch(() => {
+				emit("paused");
+				if (restore?.playing && !unlockGesture) {
+					unlockGesture = () => {
+						clearUnlock();
+						if (active) void audio.play().catch(() => {});
+					};
+					window.addEventListener("pointerdown", unlockGesture, { once: true });
+					window.addEventListener("keydown", unlockGesture, { once: true });
+				}
+			});
+		};
+		const persistNow = (playingNow = !audio.paused && !audio.ended) => {
+			writeSession({
+				key: itemKey,
+				position: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+				playing: playingNow,
+			});
+		};
 		let advancing = false;
+		let plannedKey = "";
+		let nativePlan: HeardMix | null = null;
+		let spareCueAppliedKey = "";
+		let preanalyzedSelf = false;
 		let meter: ReturnType<typeof tailMeter> = null;
 		let measured = false;
 		let volumeLevel = latest.current.volume / 100;
-		const fadeStart = audio.currentTime;
+		let fadeRaf = 0;
+
 		function finishFade() {
+			if (fadeRaf) {
+				cancelAnimationFrame(fadeRaf);
+				fadeRaf = 0;
+			}
 			fading?.deck.close();
 			fading = null;
-			audio.volume = volumeLevel;
+			deck.clearMixEffect();
+			deck.setGain(volumeLevel);
 		}
-		function mix() {
-			if (!fading) {
-				audio.volume = volumeLevel;
+
+		function stepFallbackFade() {
+			if (!active || !fading) {
+				fadeRaf = 0;
 				return;
 			}
-			const fraction = Math.min(
-				1,
-				Math.max(0, (audio.currentTime - fadeStart) / fading.duration),
-			);
-			audio.volume = volumeLevel * Math.sin((fraction * Math.PI) / 2);
-			fading.deck.audio.volume =
-				volumeLevel * Math.cos((fraction * Math.PI) / 2);
-			if (fraction >= 1 || fading.deck.audio.ended) finishFade();
+			const elapsed = (performance.now() - fading.startedAt) / 1000;
+			const fraction = Math.min(1, Math.max(0, elapsed / fading.duration));
+			if (!fading.audioClock) {
+				const targetB = volumeLevel * (fading.mix?.gain_b ?? 1);
+				deck.setGain(targetB * Math.sin((fraction * Math.PI) / 2));
+				fading.deck.setGain(volumeLevel * Math.cos((fraction * Math.PI) / 2));
+			}
+			// Keep outgoing tail slightly past curve end so echo/reverb decays naturally
+			const tailMargin =
+				fading.mix &&
+				(fading.mix.style === "echo_out" || fading.mix.style === "reverb_wash")
+					? 0.9
+					: 0.12;
+			if (elapsed >= fading.duration + tailMargin || fading.deck.audio.ended) {
+				if (fading.mix && elapsed >= fading.duration * 0.85) {
+					plan.current.onMix(fading.mix);
+				}
+				finishFade();
+				return;
+			}
+			fadeRaf = requestAnimationFrame(stepFallbackFade);
 		}
-		mix();
+
+		if (fading) {
+			fadeRaf = requestAnimationFrame(stepFallbackFade);
+		} else {
+			deck.setGain(volumeLevel);
+		}
 		let ready = false;
 		let rawSponsor: unknown = null;
 		let segments: SponsorSegment[] = [];
@@ -176,7 +363,10 @@ export function AudioDeck({
 
 		syncVolumeRef.current = (value: number) => {
 			volumeLevel = Math.max(0, Math.min(1, value / 100));
-			mix();
+			if (!fading) deck.setGain(volumeLevel);
+		};
+		syncVocalRef.current = (value: number) => {
+			deck.setVocalLevel(value);
 		};
 		refreshSponsorRef.current = refreshSegments;
 
@@ -205,34 +395,103 @@ export function AudioDeck({
 		};
 
 		const onLoadedMetadata = () => {
+			if (restore && !restoreApplied && restore.position > 0.5) {
+				restoreApplied = true;
+				const dur = durationOf();
+				audio.currentTime =
+					dur > 0 ? Math.min(restore.position, Math.max(0, dur - 1)) : restore.position;
+			}
 			refreshSegments();
 			emit(audio.paused ? (ready ? "paused" : "loading") : "playing");
 		};
 		const onCanPlay = () => {
+			if (restore && !restoreApplied && restore.position > 0.5) {
+				restoreApplied = true;
+				const dur = durationOf();
+				audio.currentTime =
+					dur > 0 ? Math.min(restore.position, Math.max(0, dur - 1)) : restore.position;
+			}
 			if (!ready) {
 				ready = true;
-				void audio.play().catch(() => emit("paused"));
+				if (!restore || restore.playing) {
+					tryAutoPlay();
+				} else {
+					emit("paused");
+				}
 			}
 		};
 		const onPlaying = () => {
 			ready = true;
+			clearUnlock();
+			persistNow(true);
 			emit("playing");
 		};
 		const onWaiting = () => emit("loading");
 		const onPause = () => {
-			if (!audio.ended) emit("paused");
+			if (!audio.ended) {
+				persistNow(false);
+				emit("paused");
+			}
 		};
-		function advance(overlap: number) {
+		function advance(overlap: number, plannedMix: HeardMix | null = null) {
 			const next = plan.current.next;
 			if (!next || spare.current?.key !== next.key || advancing) return false;
-			if (overlap > 0 && spare.current.deck.audio.readyState < 3) return false;
-			if (spare.current.deck.audio.readyState >= 3) {
-				const incoming = spare.current.deck.audio;
-				incoming.volume = overlap > 0 ? 0 : volumeLevel;
-				void incoming.play().catch(() => {});
+			const incomingDeck = spare.current.deck;
+			if (overlap > 0 && incomingDeck.audio.readyState < 3) return false;
+			const activeMix =
+				plan.current.transition === "automix" &&
+				plannedMix &&
+				plannedKey === next.key
+					? plannedMix
+					: null;
+			let usedAudioClock = false;
+			if (incomingDeck.audio.readyState >= 3) {
+				incomingDeck.setVocalLevel(latest.current.vocalLevel);
+				if (
+					overlap > 0 &&
+					activeMix &&
+					activeMix.cue_in > 0 &&
+					spareCueAppliedKey !== next.key &&
+					Number.isFinite(incomingDeck.audio.duration) &&
+					incomingDeck.audio.duration > overlap + activeMix.cue_in + 2
+				) {
+					incomingDeck.audio.currentTime = activeMix.cue_in;
+				}
+				if (overlap > 0) {
+					const peakIn = volumeLevel * (activeMix?.gain_b ?? 1);
+					const outScheduled = deck.scheduleFade("out", volumeLevel, overlap);
+					const inScheduled = incomingDeck.scheduleFade("in", peakIn, overlap);
+					usedAudioClock = outScheduled && inScheduled;
+					if (!usedAudioClock) {
+						incomingDeck.setGain(0);
+					}
+					const style = activeMix?.style ?? "reverb_wash";
+					const beatMs = activeMix?.beat_ms ?? 500;
+					deck.applyMixEffect("outgoing", style, overlap, beatMs, volumeLevel);
+					incomingDeck.applyMixEffect("incoming", style, overlap, beatMs, peakIn);
+					if (activeMix?.bpm_match && activeMix.style !== "vinyl_brake") {
+						incomingDeck.rampRate(
+							bpmMatchRate(activeMix.bpm_a, activeMix.bpm_b),
+							1,
+							overlap + 1.5,
+							true,
+						);
+					}
+				} else {
+					incomingDeck.setGain(volumeLevel);
+				}
+				void incomingDeck.audio.play().catch(() => {});
 			}
 			advancing = true;
-			if (overlap > 0) tail.current = { deck, duration: overlap };
+			if (overlap > 0) {
+				tail.current = {
+					deck,
+					duration: overlap,
+					mix: activeMix,
+					startedAt: performance.now(),
+					audioClock: usedAudioClock,
+				};
+			}
 			plan.current.onAdvance(next.key);
 			return true;
 		}
@@ -292,26 +551,85 @@ export function AudioDeck({
 					.finally(() => window.clearTimeout(timerId));
 			}
 		}
+		const onPageHide = () => persistNow();
+		window.addEventListener("pagehide", onPageHide);
+		window.addEventListener("beforeunload", onPageHide);
+
 		if (audio.error) onError();
-		else if (!audio.paused && audio.readyState >= 3) onPlaying();
+		else if (hotDeck) {
+			ready = true;
+			emit(audio.paused ? "paused" : "playing");
+		} else if (!audio.paused && audio.readyState >= 3) onPlaying();
 		else if (audio.readyState >= 3) onCanPlay();
 
+		let saveTick = 0;
 		const timer = window.setInterval(() => {
 			if (!audio.paused && !audio.ended) {
-				mix();
+				saveTick = (saveTick + 1) % 4;
+				if (saveTick === 0) persistNow(true);
 				checkSkip();
 				const { next, transition } = plan.current;
 				const remaining = audio.duration - audio.currentTime;
-				if (next && next.key !== spare.current?.key && remaining <= 25) {
+				// Pre-warm current deck Web Audio graph early when transition or karaoke may use it
+				if (transition !== "gapless" && audio.currentTime >= 2) {
+					deck.warmFx();
+				}
+				// Analyze outgoing track early so planMix never decodes both tracks back-to-back near the end
+				if (
+					!preanalyzedSelf &&
+					transition === "automix" &&
+					audio.currentTime >= 3
+				) {
+					preanalyzedSelf = true;
+					void analyzeEntry(track).catch(() => {});
+				}
+				if (
+					next &&
+					transition === "automix" &&
+					next.key !== plannedKey &&
+					remaining <= 50
+				) {
+					plannedKey = next.key;
+					nativePlan = null;
+					void planMix(track, next.track)
+						.then((planned) => {
+							if (active && plannedKey === next.key) nativePlan = planned;
+						})
+						.catch(() => {});
+				}
+				if (next && next.key !== spare.current?.key && remaining <= 30) {
 					spare.current?.deck.close();
 					spare.current = { key: next.key, deck: prepare(next.track) };
+					spareCueAppliedKey = "";
+				}
+				if (
+					spare.current &&
+					transition !== "gapless" &&
+					spare.current.deck.audio.readyState >= 1
+				) {
+					if (spare.current.deck.audio.readyState >= 3) {
+						spare.current.deck.warmFx();
+					}
+					// Pre-seek incoming track ahead of time so cue_in never causes a re-buffer gap during crossfade
+					if (
+						nativePlan &&
+						plannedKey === spare.current.key &&
+						spareCueAppliedKey !== spare.current.key &&
+						nativePlan.cue_in > 0.15 &&
+						Number.isFinite(spare.current.deck.audio.duration) &&
+						spare.current.deck.audio.duration >
+							nativePlan.seconds + nativePlan.cue_in + 2
+					) {
+						spare.current.deck.audio.currentTime = nativePlan.cue_in;
+						spareCueAppliedKey = spare.current.key;
+					}
 				}
 				if (
 					next &&
 					!fading &&
 					transition !== "gapless" &&
 					remaining > 0 &&
-					remaining <= Math.min(8, audio.duration / 3)
+					remaining <= Math.min(20, audio.duration / 3)
 				) {
 					if (transition === "automix" && !measured) {
 						measured = true;
@@ -321,9 +639,22 @@ export function AudioDeck({
 							/* WebView without an audio tap */
 						}
 					}
-					const window =
-						transition === "automix" ? (meter?.quiet() ? 8 : 2) : 4;
-					if (remaining <= window && advance(remaining)) return;
+					if (
+						transition === "automix" &&
+						nativePlan &&
+						plannedKey === next.key
+					) {
+						const triggerAt = Math.min(
+							audio.duration / 3,
+							nativePlan.seconds + nativePlan.cue_out,
+						);
+						const overlap = Math.min(nativePlan.seconds, remaining);
+						if (remaining <= triggerAt && advance(overlap, nativePlan)) return;
+					} else {
+						const windowSec =
+							transition === "automix" ? (meter?.quiet() ? 8 : 6) : 4;
+						if (remaining <= windowSec && advance(remaining)) return;
+					}
 				}
 				emit("playing");
 			}
@@ -331,10 +662,15 @@ export function AudioDeck({
 
 		return () => {
 			active = false;
+			clearUnlock();
+			if (fadeRaf) cancelAnimationFrame(fadeRaf);
+			window.removeEventListener("pagehide", onPageHide);
+			window.removeEventListener("beforeunload", onPageHide);
 			clearInterval(timer);
 			sponsorAbort.abort();
 			controls.current = null;
 			syncVolumeRef.current = null;
+			syncVocalRef.current = null;
 			refreshSponsorRef.current = null;
 			audio.removeEventListener("loadedmetadata", onLoadedMetadata);
 			audio.removeEventListener("durationchange", onLoadedMetadata);
@@ -347,7 +683,13 @@ export function AudioDeck({
 			audio.removeEventListener("timeupdate", onTimeUpdate);
 			meter?.close();
 			fading?.deck.close();
-			if (tail.current?.deck !== deck) deck.close();
+			// Keep live deck alive during Vite HMR remounts; only close on actual track change or unload.
+			if (tail.current?.deck !== deck && !import.meta.hot) {
+				if (liveGlobal.__heardLiveDeck?.deck === deck) {
+					liveGlobal.__heardLiveDeck = undefined;
+				}
+				deck.close();
+			}
 		};
 	}, [itemKey, track, controls]);
 	useEffect(
@@ -362,19 +704,31 @@ export function AudioDeck({
 }
 
 export function useQueue() {
-	const [queue, setQueue] = useState<{ key: string; track: Entry }[]>([]);
-	const [key, setKey] = useState("");
+	const [queue, setQueue] = useState<QueueItem[]>(
+		() => readSession()?.queue ?? [],
+	);
+	const [key, setKey] = useState(() => readSession()?.key ?? "");
 	const [shuffle, setShuffle] = useState(() =>
 		readPreference("shuffle", false),
 	);
 	const [repeat, setRepeat] = useState<RepeatMode>(() =>
 		readPreference("repeat", "off"),
 	);
-	const [state, setState] = useState<TransportEvent>({
-		status: "paused",
-		position: 0,
-		duration: 0,
+	const [autoplay, setAutoplay] = useState(() =>
+		readPreference("autoplay", true),
+	);
+	const [state, setState] = useState<TransportEvent>(() => {
+		const saved = readSession();
+		return {
+			status: saved?.playing ? "loading" : "paused",
+			position: saved?.position ?? 0,
+			duration: 0,
+		};
 	});
+
+	useEffect(() => {
+		writeSession({ queue, key });
+	}, [queue, key]);
 	const controls = useRef<Transport | null>(null);
 	const index = queue.findIndex((x) => x.key === key);
 	const current = queue[index];
@@ -392,6 +746,13 @@ export function useQueue() {
 	}, [queue, index, current, shuffle, repeat]);
 	function advance(targetKey: string) {
 		setState({ status: "loading", position: 0, duration: 0 });
+		if (autoplay && repeat !== "all") {
+			setQueue((previous) => {
+				const targetIdx = previous.findIndex((x) => x.key === targetKey);
+				// Keep at most 1 previous track for Back navigation so Autoplay queue stays clean
+				return targetIdx > 1 ? previous.slice(targetIdx - 1) : previous;
+			});
+		}
 		setKey(targetKey);
 	}
 
@@ -407,13 +768,53 @@ export function useQueue() {
 	}
 
 	function append(track: Entry, now: boolean) {
-		const item = { key: crypto.randomUUID(), track };
+		const item: QueueItem = { key: crypto.randomUUID(), track };
 		setQueue((previous) => {
 			const pos = previous.findIndex((x) => x.key === key);
-			if (!now) return [...previous, item];
+			if (!now) {
+				// Insert manual additions right before auto-recommended tail items
+				const firstAuto = previous.findIndex((x, i) => i > pos && x.auto);
+				if (firstAuto !== -1) {
+					return [
+						...previous.slice(0, firstAuto),
+						item,
+						...previous.slice(firstAuto),
+					];
+				}
+				return [...previous, item];
+			}
 			return [...previous.slice(0, pos + 1), item, ...previous.slice(pos + 1)];
 		});
 		if (now) select(item.key);
+	}
+
+	function appendAuto(entries: Entry[]) {
+		if (!entries.length) return;
+		setQueue((previous) => {
+			const existing = new Set(previous.map((item) => item.track.id));
+			const fresh: QueueItem[] = [];
+			for (const entry of entries) {
+				if (entry.kind !== "song" || existing.has(entry.id)) continue;
+				existing.add(entry.id);
+				fresh.push({ key: crypto.randomUUID(), track: entry, auto: true });
+				if (fresh.length >= 8) break;
+			}
+			return fresh.length ? [...previous, ...fresh] : previous;
+		});
+	}
+
+	function toggleAutoplay() {
+		setAutoplay((value) => {
+			const next = !value;
+			remember("autoplay", next);
+			if (!next) {
+				setQueue((previous) => {
+					const pos = previous.findIndex((x) => x.key === key);
+					return previous.filter((item, i) => i <= pos || !item.auto);
+				});
+			}
+			return next;
+		});
 	}
 
 	function replaceQueue(entries: Entry[], startIndex = 0) {
@@ -513,7 +914,9 @@ export function useQueue() {
 		controls,
 		shuffle,
 		repeat,
+		autoplay,
 		append,
+		appendAuto,
 		replaceQueue,
 		select,
 		step,
@@ -523,5 +926,6 @@ export function useQueue() {
 		clear,
 		toggleShuffle,
 		cycleRepeat,
+		toggleAutoplay,
 	};
 }

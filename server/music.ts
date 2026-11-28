@@ -1,5 +1,6 @@
 import { Innertube, YTNodes } from 'youtubei.js';
-import type { Entry, Kind } from '../packages/core/src/catalog';
+import { coverResponse } from './cover.js';
+import { upgradeCoverUrl, type Entry, type Kind } from '../packages/core/src/catalog.js';
 
 let client: Promise<Innertube> | undefined;
 function getClient() {
@@ -30,7 +31,8 @@ function entry(row: MusicRow, kind: Kind, parent?: {title: string; artist: strin
     parent?.artist ||
     row.flex_columns?.[1]?.title?.toString() ||
     '';
-  const cover = row.thumbnails?.filter(t => t.url.startsWith('https://')).sort((a,b) => b.width - a.width)[0]?.url;
+  const rawCover = row.thumbnails?.filter(t => t.url.startsWith('https://')).sort((a,b) => b.width - a.width)[0]?.url;
+  const cover = upgradeCoverUrl(rawCover, 544);
   return { kind, id: row.id, title, artist, seconds: row.duration?.seconds || 0, cover,
     album: row.album?.name ?? parent?.title, albumId: row.album?.id,
     artistId: row.artists?.[0]?.channel_id ?? row.authors?.[0]?.channel_id, source: 'youtube' };
@@ -47,7 +49,7 @@ export async function musicQuery(kind: Kind, query: string, browse: boolean): Pr
     return items.filter(x => x.item_type === 'album' && x.id).slice(0, 12).map(x => ({
       id: x.id as string, kind: 'album', title: x.title.toString(), source: 'youtube', seconds: 0,
       artist: x.subtitle?.toString().split(' • ').at(-1) || '',
-      cover: x.thumbnail?.[0]?.url,
+      cover: upgradeCoverUrl(x.thumbnail?.at(-1)?.url ?? x.thumbnail?.[0]?.url, 544),
     }));
   }
 	if (!browse) {
@@ -89,10 +91,10 @@ export async function musicHome(): Promise<{ title: string; entries: Entry[] }[]
 			if (!item.is(YTNodes.MusicTwoRowItem) || !item.id) return [];
 			const artist = item.artists?.map((value) => value.name).join(', ') || item.author?.name || item.subtitle?.toString() || '';
 			if (item.item_type === 'song' && /^[\w-]{11}$/.test(item.id)) {
-				return [{ kind: 'song', id: item.id, title: item.title.toString(), artist, seconds: 0, cover: item.thumbnail?.[0]?.url, source: 'youtube' }];
+				return [{ kind: 'song', id: item.id, title: item.title.toString(), artist, seconds: 0, cover: upgradeCoverUrl(item.thumbnail?.at(-1)?.url ?? item.thumbnail?.[0]?.url, 544), source: 'youtube' }];
 			}
 			if (!['album', 'playlist', 'artist'].includes(item.item_type)) return [];
-			return [{ kind: item.item_type === 'artist' ? 'artist' : 'album', id: item.id, title: item.title.toString(), artist, seconds: 0, cover: item.thumbnail?.[0]?.url, source: 'youtube', playlistId: item.item_type === 'playlist' ? item.id : undefined }];
+			return [{ kind: item.item_type === 'artist' ? 'artist' : 'album', id: item.id, title: item.title.toString(), artist, seconds: 0, cover: upgradeCoverUrl(item.thumbnail?.at(-1)?.url ?? item.thumbnail?.[0]?.url, 544), source: 'youtube', playlistId: item.item_type === 'playlist' ? item.id : undefined }];
 		});
 		const title = section.header?.title?.toString() || 'Para você';
 		return entries.length ? [{ title, entries }] : [];
@@ -100,22 +102,65 @@ export async function musicHome(): Promise<{ title: string; entries: Entry[] }[]
 }
 
 const cache = new Map<string, { at: number; result: Promise<{ entries: Entry[]; sections?: { title: string; entries: Entry[] }[] }> }>();
+const ALLOWED_IMG_HOST =
+	/^(?:(?:lh\d|yt\d)\.googleusercontent\.com|i\.ytimg\.com|(?:e-cdns-images|cdn-images)\.dzcdn\.net|lastfm\.freetls\.fastly\.net)$/i;
+
+async function imageProxyResponse(rawUrl: string): Promise<Response> {
+	let parsed: URL;
+	try {
+		parsed = new URL(rawUrl);
+	} catch {
+		return new Response("Invalid URL", { status: 400 });
+	}
+	if (parsed.protocol !== "https:" || !ALLOWED_IMG_HOST.test(parsed.hostname)) {
+		return new Response("Host not allowed", { status: 403 });
+	}
+	try {
+		const upstream = await fetch(parsed.toString(), {
+			signal: AbortSignal.timeout(6000),
+		});
+		if (!upstream.ok) return new Response("Upstream error", { status: 502 });
+		const type = upstream.headers.get("content-type") || "image/jpeg";
+		if (!type.startsWith("image/")) {
+			return new Response("Not an image", { status: 415 });
+		}
+		const buf = await upstream.arrayBuffer();
+		if (buf.byteLength > 4 * 1024 * 1024) {
+			return new Response("Image too large", { status: 413 });
+		}
+		return new Response(buf, {
+			headers: {
+				"Content-Type": type,
+				"Cache-Control": "public, max-age=86400",
+				"Access-Control-Allow-Origin": "*",
+			},
+		});
+	} catch {
+		return new Response("Fetch failed", { status: 502 });
+	}
+}
+
 export async function catalogResponse(url: URL): Promise<Response> {
+	const proxyImg = url.searchParams.get('img');
+	if (proxyImg) return imageProxyResponse(proxyImg);
+	if (url.searchParams.has('art')) return coverResponse(url.searchParams);
 	const kind = url.searchParams.get('kind') ?? 'song';
 	const home = url.pathname.endsWith('/home');
+	const seed = url.searchParams.get('next');
 	const browse = url.pathname.endsWith('/browse');
-	const query = url.searchParams.get(browse ? 'id' : 'q')?.trim() ?? '';
+	const query = seed ?? url.searchParams.get(browse ? 'id' : 'q')?.trim() ?? '';
+	if (seed !== null && !/^[\w-]{11}$/.test(seed)) return Response.json({error:'Faixa inválida.'},{status:400});
 	if (!home && ((kind !== 'song' && kind !== 'artist' && kind !== 'album') || (!query && kind !== 'album') || query.length > 180 ||
 		(browse && (kind === 'song' || !/^[A-Za-z0-9_-]{3,100}$/.test(query))))) {
 		return Response.json({ error: 'Consulta inválida.' }, { status: 400 });
 	}
-	const key = JSON.stringify([kind, browse, home, query]);
+	const key = JSON.stringify([kind, browse, home, query, seed]);
   let saved = cache.get(key);
   if (!saved || Date.now() - saved.at > 300000) {
     if (cache.size >= 160) { const first = cache.keys().next(); if (!first.done) cache.delete(first.value); }
 		saved = {
 			at: Date.now(),
-			result: home
+			result: seed ? recommendations(seed).then(entries=>({entries})) : home
 				? musicHome().then((sections) => ({ sections, entries: sections.flatMap((section) => section.entries) }))
 				: musicQuery(kind as Kind, query, browse).then((entries) => ({ entries })),
 		};
@@ -123,4 +168,15 @@ export async function catalogResponse(url: URL): Promise<Response> {
   }
 	try { return Response.json(await saved.result, { headers: { 'Cache-Control': 'public, max-age=120' } }); }
   catch { if (cache.get(key) === saved) cache.delete(key); return Response.json({ error: 'YouTube Music indisponível. Tente novamente.' }, { status: 502 }); }
+}
+
+async function recommendations(seed:string):Promise<Entry[]> {
+	const yt = await getClient();
+	const panel = await yt.music.getUpNext(seed);
+	const seen = new Set([seed]);
+	return panel.contents.filterType(YTNodes.PlaylistPanelVideo).flatMap(row=>{
+		if (!/^[\w-]{11}$/.test(row.video_id) || seen.has(row.video_id)) return [];
+		seen.add(row.video_id);
+		return [{id:row.video_id,kind:'song',source:'youtube',title:row.title.toString(),artist:row.artists?.map(a=>a.name).join(', ') || row.author,album:row.album?.name,cover:upgradeCoverUrl(row.thumbnail.at(-1)?.url, 544),seconds:row.duration?.seconds || 0} satisfies Entry];
+	}).slice(0,16);
 }

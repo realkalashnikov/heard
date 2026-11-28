@@ -8,5 +8,5 @@ export default async function music(req: IncomingMessage, res: ServerResponse) {
 	url.pathname = url.searchParams.has('feed') ? '/api/home' : url.searchParams.has('id') ? '/api/browse' : '/api/search';
   const response = await catalogResponse(url);
   response.headers.forEach((value, key) => { res.setHeader(key, value); });
-  res.writeHead(response.status).end(await response.text());
+  res.writeHead(response.status).end(Buffer.from(await response.arrayBuffer()));
 }

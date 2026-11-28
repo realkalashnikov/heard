@@ -8,6 +8,10 @@ import {
 import { readPreference, remember } from "./library";
 import type { TransportEvent } from "./playback";
 import { type Account, enqueue, flush, fm, songFields } from "./scrobbles";
+import { bestImage, FmCover, type FmImage } from "./fm-cover";
+import { ListeningChart } from "./fm-history";
+import { openExternalUrl } from "./external";
+import { onProfileSync } from "./sync";
 
 function errorText(error: unknown) {
 	return error instanceof Error ? error.message : "Last.fm indisponível.";
@@ -39,6 +43,11 @@ export function useLastfm(
 		setAccount(value);
 		setMessage("");
 	}
+	useEffect(() => {
+		return onProfileSync(() => {
+			setAccount(readPreference("lastfm-account", null));
+		});
+	}, []);
 	useEffect(() => {
 		if (!location.hash.startsWith("#lastfm=")) return;
 		const ticket = location.hash.slice(8);
@@ -147,43 +156,87 @@ export function useLastfm(
 
 type LastfmState = ReturnType<typeof useLastfm>;
 type Row = {
-	image?: { size: string; "#text": string }[];
+	album?: { "#text"?: string; name?: string };
+	image?: FmImage[];
 	date?: { uts: string };
-	"@attr"?: { nowplaying?: string };
+	"@attr"?: { nowplaying?: string; rank?: string };
 	name?: string;
 	artist?: { "#text"?: string; name?: string };
 	playcount?: string;
 };
+type ListOrOne<T> = T | T[];
 type ProfileResult = {
 	user?: {
+		realname?: string;
+		image?: FmImage[];
+		country?: string;
+		registered?: { unixtime?: string; "#text"?: number };
 		name: string;
 		playcount: string;
 		artist_count: string;
 		album_count: string;
 		track_count: string;
 	};
-	recenttracks?: { track: Row[] };
-	toptracks?: { track: Row[] };
-	lovedtracks?: { track: Row[] };
-	topartists?: { artist: Row[] };
-	topalbums?: { album: Row[] };
-	weeklytrackchart?: { track: Row[] };
-	weeklyartistchart?: { artist: Row[] };
-	weeklyalbumchart?: { album: Row[] };
+	recenttracks?: { track?: ListOrOne<Row> };
+	toptracks?: { track?: ListOrOne<Row> };
+	lovedtracks?: { track?: ListOrOne<Row> };
+	topartists?: { artist?: ListOrOne<Row> };
+	topalbums?: { album?: ListOrOne<Row> };
+	weeklytrackchart?: { track?: ListOrOne<Row> };
+	weeklyartistchart?: { artist?: ListOrOne<Row> };
+	weeklyalbumchart?: { album?: ListOrOne<Row> };
 };
-const views = [
+
+function toList<T>(value?: ListOrOne<T>): T[] {
+	if (!value) return [];
+	return Array.isArray(value) ? value : [value];
+}
+
+const primaryViews = [
 	["user.getRecentTracks", "Histórico"],
 	["user.getInfo", "Perfil"],
 	["user.getLovedTracks", "Curtidas"],
-	["user.getTopTracks", "Top faixas"],
-	["user.getTopArtists", "Top artistas"],
-	["user.getTopAlbums", "Top álbuns"],
-	["user.getWeeklyTrackChart", "Faixas da semana"],
-	["user.getWeeklyArtistChart", "Artistas da semana"],
-	["user.getWeeklyAlbumChart", "Álbuns da semana"],
 ] as const;
 
-export function LastfmSettings({ integration }: { integration: LastfmState }) {
+const rankingViews = [
+	["user.getTopTracks", "Faixas"],
+	["user.getTopArtists", "Artistas"],
+	["user.getTopAlbums", "Álbuns"],
+	["user.getWeeklyTrackChart", "Faixas (semana)"],
+	["user.getWeeklyArtistChart", "Artistas (semana)"],
+	["user.getWeeklyAlbumChart", "Álbuns (semana)"],
+] as const;
+
+const periodOptions = [
+	["7day", "7d"],
+	["1month", "1m"],
+	["3month", "3m"],
+	["6month", "6m"],
+	["12month", "1a"],
+	["overall", "Geral"],
+] as const;
+
+function artistOf(r: Row) {
+	return r.artist?.["#text"] || r.artist?.name || "";
+}
+
+function albumOf(r: Row) {
+	return r.album?.["#text"] || r.album?.name || "";
+}
+
+function coverKind(view: string, row: Row): "artist" | "album" | "track" {
+	if (/artist/i.test(view)) return "artist";
+	if (/album/i.test(view) || albumOf(row)) return "album";
+	return "track";
+}
+
+export function LastfmSettings({
+	integration,
+	onExplore,
+}: {
+	integration: LastfmState;
+	onExplore?: (query: string) => void;
+}) {
 	const { account, authorize } = integration;
 	const [available, setAvailable] = useState<boolean | null>(null);
 	const [message, setMessage] = useState("");
@@ -191,12 +244,35 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 	const [grant, setGrant] = useState<{ ticket: string; url: string } | null>(
 		null,
 	);
-	const [view, setView] = useState<string>(views[0][0]);
+	const [view, setView] = useState<string>(primaryViews[0][0]);
 	const [profile, setProfile] = useState<ProfileResult["user"]>();
+	const [avatarFailed, setAvatarFailed] = useState("");
 	const [period, setPeriod] = useState("1month");
 	const [rows, setRows] = useState<Row[]>([]);
 	const [version, refresh] = useState(0);
 	const [statusCheck, retryStatus] = useState(0);
+	const isRanking = rankingViews.some(([id]) => id === view);
+
+	useEffect(() => {
+		let active = true;
+		setProfile(undefined);
+		setAvatarFailed("");
+		if (account)
+			void fm<{ data: ProfileResult }>(
+				{ action: "read", method: "user.getInfo" },
+				account,
+			)
+				.then(({ data }) => {
+					if (active) setProfile(data.user);
+				})
+				.catch((error) => {
+					if (active) setMessage(errorText(error));
+				});
+		return () => {
+			active = false;
+		};
+	}, [account]);
+
 	useEffect(() => {
 		let active = true;
 		if (statusCheck > 0) {
@@ -214,12 +290,16 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 			active = false;
 		};
 	}, [statusCheck]);
+
 	useEffect(() => {
 		if (!account) return;
 		let current = true;
 		setRows([]);
-		setProfile(undefined);
-		setMessage(version ? "Atualizando o perfil…" : "Consultando o perfil…");
+		if (view === "user.getInfo" && version === 0) {
+			setMessage("");
+			return;
+		}
+		setMessage(version ? "Atualizando dados…" : "Carregando do Last.fm…");
 		void fm<{ data: ProfileResult }>(
 			{ action: "read", method: view, period },
 			account,
@@ -231,16 +311,16 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 					setMessage("");
 					return;
 				}
-				const result =
+				const result = toList(
 					data.recenttracks?.track ??
-					data.lovedtracks?.track ??
-					data.toptracks?.track ??
-					data.topartists?.artist ??
-					data.topalbums?.album ??
-					data.weeklytrackchart?.track ??
-					data.weeklyartistchart?.artist ??
-					data.weeklyalbumchart?.album ??
-					[];
+						data.lovedtracks?.track ??
+						data.toptracks?.track ??
+						data.topartists?.artist ??
+						data.topalbums?.album ??
+						data.weeklytrackchart?.track ??
+						data.weeklyartistchart?.artist ??
+						data.weeklyalbumchart?.album,
+				);
 				setRows(result);
 				setMessage(result.length ? "" : "Sem registros neste período.");
 			})
@@ -251,13 +331,21 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 			current = false;
 		};
 	}, [account, view, period, version]);
+
 	async function connect() {
 		setBusy(true);
 		setMessage("");
 		try {
-			if ("__TAURI_INTERNALS__" in window)
-				setGrant(await fm({ action: "connect" }));
-			else {
+			if ("__TAURI_INTERNALS__" in window) {
+				const nextGrant = await fm<{ ticket: string; url: string }>({
+					action: "connect",
+				});
+				setGrant(nextGrant);
+				await openExternalUrl(nextGrant.url);
+				setMessage(
+					"Navegador aberto. Autorize o Heard no Last.fm e clique em “Já autorizei”.",
+				);
+			} else {
 				const nonce = crypto.randomUUID();
 				sessionStorage.setItem("heard:lastfm-grant", nonce);
 				const { url } = await fm<{ url: string }>({
@@ -272,6 +360,7 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 			setBusy(false);
 		}
 	}
+
 	async function confirm() {
 		if (!grant) return;
 		setBusy(true);
@@ -288,27 +377,78 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 			setBusy(false);
 		}
 	}
+
+	const avatarUrl = bestImage(profile?.image);
+	const registeredSec = Number(
+		profile?.registered?.unixtime ?? profile?.registered?.["#text"] ?? 0,
+	);
+	const memberSince =
+		registeredSec > 0 ? new Date(registeredSec * 1000).getFullYear() : null;
+	const memberDays =
+		registeredSec > 0
+			? Math.max(1, Math.floor((Date.now() / 1000 - registeredSec) / 86400))
+			: 0;
+	const totalPlays = Number(profile?.playcount ?? 0);
+	const totalArtists = Number(profile?.artist_count ?? 0);
+	const totalTracks = Number(profile?.track_count ?? 0);
+	const avgPerDay = memberDays > 0 ? (totalPlays / memberDays).toFixed(1) : null;
+	const tracksPerArtist =
+		totalArtists > 0 ? (totalTracks / totalArtists).toFixed(1) : null;
+	const maxPlays = Math.max(1, ...rows.map((r) => Number(r.playcount ?? 0)));
+	const isArtistView = /artist/i.test(view);
+
+	function openRow(row: Row) {
+		if (!onExplore) return;
+		const query = isArtistView
+			? row.name || ""
+			: [row.name, artistOf(row)].filter(Boolean).join(" ");
+		if (query.trim()) onExplore(query.trim());
+	}
+
 	return (
 		<section aria-label="Last.fm">
 			<div className="fm-head">
-				<div>
+				{account && (
+					<span className="fm-avatar">
+						{avatarUrl && avatarUrl !== avatarFailed ? (
+							<img
+								alt={`Avatar de ${account.user}`}
+								src={avatarUrl}
+								onError={() => setAvatarFailed(avatarUrl)}
+							/>
+						) : (
+							account.user[0]?.toUpperCase() || "L"
+						)}
+					</span>
+				)}
+				<div className="fm-identity">
 					<span className="kicker">LAST.FM</span>
-					<h1>Sua escuta</h1>
+					<h1>
+						{profile?.realname || account?.user || "Last.fm"}
+						{account && (
+							<span className="status-pill online" style={{ marginLeft: 10 }}>
+								<span className="status-dot" /> Conectado
+							</span>
+						)}
+					</h1>
 					{!account ? (
-						<p>
-							Envie scrobbles e consulte seu histórico ao autorizar sua conta.
-						</p>
+						<p>Scrobbles, histórico e rankings da sua conta.</p>
 					) : (
-						<p>
-							Conectado como{" "}
+						<p className="fm-submeta">
 							<a
 								href={`https://www.last.fm/user/${encodeURIComponent(account.user)}`}
 								target="_blank"
 								rel="noreferrer"
 							>
-								{account.user}
+								@{account.user}
 							</a>
-							.
+							{profile?.country && profile.country !== "None" && (
+								<> · {profile.country}</>
+							)}
+							{memberSince && <> · Desde {memberSince}</>}
+							{totalPlays > 0 && (
+								<> · {totalPlays.toLocaleString("pt-BR")} scrobbles</>
+							)}
 						</p>
 					)}
 				</div>
@@ -364,14 +504,13 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 					)}
 					{grant && (
 						<div className="connection-actions">
-							<a
+							<button
+								type="button"
 								className="pill accent"
-								href={grant.url}
-								target="_blank"
-								rel="noreferrer"
+								onClick={() => void openExternalUrl(grant.url)}
 							>
-								Autorizar no Last.fm
-							</a>
+								Abrir Last.fm no navegador
+							</button>
 							<button
 								type="button"
 								className="pill"
@@ -394,7 +533,7 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 			) : (
 				<>
 					<nav className="fm-views" aria-label="Seções do Last.fm">
-						{views.slice(0, 3).map(([id, name]) => (
+						{primaryViews.map(([id, name]) => (
 							<button
 								key={id}
 								type="button"
@@ -406,107 +545,182 @@ export function LastfmSettings({ integration }: { integration: LastfmState }) {
 						))}
 						<button
 							type="button"
-							aria-current={
-								views.slice(3).some(([id]) => id === view) ? "page" : undefined
-							}
+							aria-current={isRanking ? "page" : undefined}
 							onClick={() => setView("user.getTopTracks")}
 						>
 							Rankings
 						</button>
 					</nav>
-					{views.slice(3).some(([id]) => id === view) && (
-						<div className="connection-filters">
-							<label>
-								Exibir
-								<select
-									className="select-field"
-									value={view}
-									onChange={(e) => setView(e.target.value)}
-								>
-									{views.slice(3).map(([id, name]) => (
-										<option key={id} value={id}>
-											{name}
-										</option>
-									))}
-								</select>
-							</label>
-							{view.startsWith("user.getTop") && (
-								<label>
-									Período
-									<select
-										className="select-field"
-										value={period}
-										onChange={(e) => setPeriod(e.target.value)}
+
+					{isRanking && (
+						<div className="fm-ranking-bar">
+							<fieldset
+								className="connection-chips"
+								aria-label="Tipo de ranking"
+							>
+								{rankingViews.map(([id, name]) => (
+									<button
+										key={id}
+										type="button"
+										className="chip"
+										aria-pressed={view === id}
+										onClick={() => setView(id)}
 									>
-										<option value="7day">7 dias</option>
-										<option value="1month">1 mês</option>
-										<option value="3month">3 meses</option>
-										<option value="12month">1 ano</option>
-										<option value="overall">Todo o histórico</option>
-									</select>
-								</label>
+										{name}
+									</button>
+								))}
+							</fieldset>
+							{view.startsWith("user.getTop") && (
+								<fieldset
+									className="connection-chips"
+									aria-label="Período do ranking"
+								>
+									{periodOptions.map(([id, label]) => (
+										<button
+											key={id}
+											type="button"
+											className="chip"
+											aria-pressed={period === id}
+											onClick={() => setPeriod(id)}
+										>
+											{label}
+										</button>
+									))}
+								</fieldset>
 							)}
 						</div>
 					)}
-					{profile && (
+
+					{profile && view === "user.getInfo" && (
 						<dl className="fm-stats">
 							{[
-								[profile.playcount, "Scrobbles"],
-								[profile.artist_count, "Artistas"],
-								[profile.album_count, "Álbuns"],
-								[profile.track_count, "Faixas"],
+								[totalPlays.toLocaleString("pt-BR"), "Scrobbles"],
+								[totalArtists.toLocaleString("pt-BR"), "Artistas"],
+								[Number(profile.album_count).toLocaleString("pt-BR"), "Álbuns"],
+								[totalTracks.toLocaleString("pt-BR"), "Faixas"],
+								...(avgPerDay ? [[avgPerDay, "Média / dia"]] : []),
+								...(tracksPerArtist
+									? [[tracksPerArtist, "Faixas / artista"]]
+									: []),
 							].map(([count, label]) => (
 								<div key={label}>
 									<dt>{label}</dt>
-									<dd>{Number(count).toLocaleString("pt-BR")}</dd>
+									<dd>{count}</dd>
 								</div>
 							))}
 						</dl>
 					)}
+
+					{view === "user.getInfo" && (
+						<ListeningChart key={account.user} account={account} />
+					)}
+
+					{isRanking && rows.length > 0 && (
+						<section className="fm-collage" aria-label="Destaques do ranking">
+							{rows.slice(0, 8).map((r, i) => {
+								const artist = artistOf(r) || r.name || "";
+								const album = albumOf(r);
+								const kind = coverKind(view, r);
+								return (
+									<button
+										key={`${view}-${period}-top-${r.name}-${i}`}
+										type="button"
+										className="fm-card"
+										onClick={() => openRow(r)}
+									>
+										<div className="fm-card-art">
+											<FmCover
+												image={r.image}
+												artist={artist}
+												name={kind === "album" ? album || r.name || "" : r.name || ""}
+												track={r.name}
+												kind={kind}
+												round={isArtistView}
+												className="fm-cover fm-cover-lg"
+											/>
+											<span className="fm-rank-badge">#{i + 1}</span>
+										</div>
+										<span className="names">
+											<b>{r.name}</b>
+											<small>
+												{!isArtistView && artistOf(r)
+													? `${artistOf(r)} · `
+													: ""}
+												{r.playcount
+													? `${Number(r.playcount).toLocaleString("pt-BR")} plays`
+													: ""}
+											</small>
+										</span>
+									</button>
+								);
+							})}
+						</section>
+					)}
+
 					{rows.length > 0 && (
 						<ol className="fm-records">
-							{rows.map((r, i) => (
-								<li key={`${r.name}-${i}`}>
-									<span className="fm-cover" aria-hidden="true">
-										{r.image?.find(
-											(img) =>
-												img.size === "medium" &&
-												img["#text"]?.startsWith("https://"),
-										) ? (
-											<img
-												alt=""
-												loading="lazy"
-												src={
-													r.image.find((img) => img.size === "medium")?.[
-														"#text"
-													]
+							{rows.map((r, i) => {
+								const artist = artistOf(r) || r.name || "";
+								const album = albumOf(r);
+								const kind = coverKind(view, r);
+								const plays = Number(r.playcount ?? 0);
+								const live = r["@attr"]?.nowplaying === "true";
+								return (
+									<li key={`${view}-${period}-${r.name}-${i}`}>
+										<button
+											type="button"
+											className="fm-row-btn"
+											onClick={() => openRow(r)}
+										>
+											{isRanking && (
+												<span className="fm-rank-num">{i + 1}</span>
+											)}
+											<FmCover
+												image={r.image}
+												artist={artist}
+												name={
+													kind === "album" ? album || r.name || "" : r.name || ""
 												}
+												track={r.name}
+												kind={kind}
+												round={isArtistView}
 											/>
-										) : (
-											i + 1
-										)}
-									</span>
-									<span className="names">
-										<b>{r.name}</b>
-										<small>{r.artist?.["#text"] || r.artist?.name}</small>
-									</span>
-									<small>
-										{r["@attr"]?.nowplaying === "true"
-											? "Tocando agora"
-											: r.date
-												? new Date(Number(r.date.uts) * 1000).toLocaleString(
-														"pt-BR",
-														{
-															day: "numeric",
-															month: "short",
-															hour: "2-digit",
-															minute: "2-digit",
-														},
-													)
-												: r.playcount && `${r.playcount} reproduções`}
-									</small>
-								</li>
-							))}
+											<span className="names">
+												<b>{r.name}</b>
+												<small>
+													{!isArtistView && artistOf(r)}
+													{album && !/album/i.test(view) ? ` · ${album}` : ""}
+												</small>
+												{isRanking && plays > 0 && (
+													<span className="fm-playbar" aria-hidden="true">
+														<span
+															style={{
+																width: `${Math.max(3, (plays / maxPlays) * 100)}%`,
+															}}
+														/>
+													</span>
+												)}
+											</span>
+											<small className={live ? "fm-live" : undefined}>
+												{live
+													? "Tocando agora"
+													: r.date
+														? new Date(
+																Number(r.date.uts) * 1000,
+															).toLocaleString("pt-BR", {
+																day: "numeric",
+																month: "short",
+																hour: "2-digit",
+																minute: "2-digit",
+															})
+														: plays > 0
+															? `${plays.toLocaleString("pt-BR")} plays`
+															: ""}
+											</small>
+										</button>
+									</li>
+								);
+							})}
 						</ol>
 					)}
 				</>
@@ -594,7 +808,7 @@ export function LastfmTrack({
 		}
 	}
 	return (
-		<section className="settings-card on-dark">
+		<section className="fm-panel fm-track-panel">
 			<div className="settings-card-head">
 				<h3>Sobre a faixa no Last.fm</h3>
 				<select

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { backend } from "./music";
 
 export type Rgb = [number, number, number];
 const GRID = 4;
@@ -48,7 +49,11 @@ function shape([r, g, b]: Rgb): Rgb {
 function loadPixels(url: string, size: number): Promise<Uint8ClampedArray> {
 	return new Promise((resolve, reject) => {
 		const img = new Image();
-		if (/^https?:/i.test(url)) img.crossOrigin = "anonymous";
+		if (/^https?:/i.test(url)) {
+			img.crossOrigin = "anonymous";
+			// Cover CDNs omit CORS headers; read pixels through our same-origin proxy.
+			url = `${backend}/api/music?img=${encodeURIComponent(url)}`;
+		}
 		img.decoding = "async";
 		img.onload = () => {
 			try {
@@ -195,7 +200,7 @@ export function MeshBackdrop({
 
 		function draw(now: number) {
 			if (!canvas || !ctx) return;
-			if (!reduced && now - lastDraw < 42) {
+			if (now - lastDraw < (reduced ? 250 : 42)) {
 				raf = requestAnimationFrame(draw);
 				return;
 			}
@@ -208,8 +213,7 @@ export function MeshBackdrop({
 			const mix = Math.min(1, (now - fadeStart.current) / 900);
 			const t = reduced ? 0 : now * 0.00022;
 
-			ctx.fillStyle = "#121013";
-			ctx.fillRect(0, 0, w, h);
+			ctx.clearRect(0, 0, w, h);
 
 			for (let i = 0; i < DRIFT.length; i++) {
 				const from = current.current[i] ?? FALLBACK[i];
@@ -230,7 +234,7 @@ export function MeshBackdrop({
 				ctx.fillRect(0, 0, w, h);
 			}
 
-			if (!reduced) raf = requestAnimationFrame(draw);
+				raf = requestAnimationFrame(draw);
 		}
 
 		raf = requestAnimationFrame(draw);
@@ -240,6 +244,7 @@ export function MeshBackdrop({
 	if (!active) return null;
 	return (
 		<div className="mesh-backdrop" aria-hidden="true">
+			{cover ? <img src={cover} alt="" className="mesh-cover" /> : null}
 			<canvas ref={canvasRef} />
 		</div>
 	);

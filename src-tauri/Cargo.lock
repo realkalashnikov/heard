@@ -1243,6 +1243,7 @@ version = "0.1.0-beta.1"
 dependencies = [
  "cc",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "windows-sys 0.61.2",

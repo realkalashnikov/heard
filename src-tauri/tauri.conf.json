@@ -10,7 +10,7 @@
     "beforeBuildCommand": "bun run build"
   },
   "app": {
-    "windows": [{"label":"main","title":"Heard Music","width":1180,"height":790,"minWidth":480,"minHeight":380}],
+    "windows": [{"label":"main","title":"Heard Music","width":1180,"height":790,"minWidth":480,"minHeight":380,"transparent":true,"decorations":false,"shadow":true}],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: blob: data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://realkalashnikov-heard.vercel.app https://lrclib.net https://sponsor.ajay.app; media-src 'self' blob: https://realkalashnikov-heard.vercel.app; object-src 'none'"
     }

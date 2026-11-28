@@ -13,7 +13,7 @@ namespace {
 uint64_t appId = 0, generation = 0;
 std::unique_ptr<discordpp::Client> client;
 std::wstring refreshToken, accessToken, pendingError, committedToken;
-std::wstring title, artist, album, cover;
+std::wstring title, artist, album, cover, userProfile;
 int64_t started = 0, ends = 0;
 bool ready = false, refreshing = false, active = false;
 bool interactiveAuth = false, retriedClose = false, tokenRevoked = false;
@@ -162,13 +162,25 @@ void authorize(uint64_t current) {
   client->Authorize(std::move(args), [current, verifier](auto result, std::string code, std::string redirect) {
     if (!client || current != generation) return;
     if (!result.Successful() || code.empty() || redirect.empty()) {
-      fail(L"Autorização Discord cancelada ou recusada.");
+      const auto detail = result.Error();
+      if (detail == "invalid_scope") {
+        fail(L"OAuth2 Discord recusado (invalid_scope). Ative o Discord Social SDK neste app no Developer Portal (Getting Started → Enable Social SDK).");
+      } else if (!detail.empty()) {
+        fail(L"OAuth2 Discord recusado (" + utf8(detail) + L"). Ative Public Client e http://127.0.0.1/callback no portal do app.");
+      } else {
+        fail(L"Autorização Discord cancelada ou bloqueada. Verifique Public Client e redirect http://127.0.0.1/callback no portal.");
+      }
       return;
     }
     client->GetToken(appId, code, verifier.Verifier(), redirect, [current](auto exchangeResult, auto access, auto refreshValue, auto, auto, auto) {
       if (!client || current != generation) return;
       if (!exchangeResult.Successful() || access.empty() || refreshValue.empty()) {
-        fail(L"OAuth2 Discord falhou. Verifique Public Client e redirect http://127.0.0.1/callback.");
+        const auto detail = exchangeResult.Error();
+        if (!detail.empty()) {
+          fail(L"OAuth2 Discord falhou (" + utf8(detail) + L"). Verifique Public Client e http://127.0.0.1/callback.");
+        } else {
+          fail(L"OAuth2 Discord falhou. Verifique Public Client e redirect http://127.0.0.1/callback.");
+        }
         return;
       }
       tokenRevoked = false;
@@ -214,6 +226,15 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
     ready = status == discordpp::Client::Status::Ready;
     if (ready) {
       retriedClose = false;
+      userProfile.clear();
+      if (auto me = client->GetCurrentUserV2()) {
+        const auto disp = clean(utf8(me->DisplayName()), 80);
+        const auto uname = clean(utf8(me->Username()), 64);
+        const auto avatar = utf8(me->AvatarUrl(
+            discordpp::UserHandle::AvatarType::Png,
+            discordpp::UserHandle::AvatarType::Png));
+        userProfile = disp + L"\n" + uname + L"\n" + avatar;
+      }
       publish();
     } else if (error == discordpp::Client::Error::UnexpectedClose) {
       if (!refreshing && !refreshToken.empty() && !retriedClose) {
@@ -249,6 +270,7 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_stop() {
   artist.clear();
   album.clear();
   cover.clear();
+  userProfile.clear();
   started = 0;
   ends = 0;
   accessToken.clear();
@@ -289,6 +311,10 @@ extern "C" __declspec(dllexport) const wchar_t* __cdecl heard_discord_error() {
 
 extern "C" __declspec(dllexport) bool __cdecl heard_discord_ready() {
   return ready;
+}
+
+extern "C" __declspec(dllexport) const wchar_t* __cdecl heard_discord_user() {
+  return userProfile.c_str();
 }
 
 extern "C" __declspec(dllexport) void __cdecl heard_discord_poll() {
