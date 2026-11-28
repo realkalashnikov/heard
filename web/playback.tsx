@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
 import {
 	DEFAULT_SPONSOR_CATEGORIES,
@@ -8,8 +8,8 @@ import {
 	nextSponsorSkip,
 	parseSponsorSegments,
 } from "../packages/core/src/sponsorblock";
-import { localFile, readPreference, remember } from "./library";
-import { backend } from "./music";
+import { readPreference, remember } from "./library";
+import { prepare, tailMeter, type Transition } from "./transition";
 
 export type Transport = {
 	pause(): void;
@@ -25,6 +25,10 @@ export type TransportEvent = {
 };
 export type RepeatMode = "off" | "all" | "one";
 export type DeckProps = {
+	itemKey: string;
+	next?: { key: string; track: Entry };
+	transition: Transition;
+	onAdvance: (key: string) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
 	onNotice?: (message: string) => void;
@@ -35,6 +39,10 @@ export type DeckProps = {
 };
 
 export function AudioDeck({
+	itemKey,
+	next,
+	transition,
+	onAdvance,
 	track,
 	controls,
 	onEvent,
@@ -43,6 +51,16 @@ export function AudioDeck({
 	skipPromotions,
 	sponsorCategories,
 }: DeckProps) {
+	const spare = useRef<{
+		key: string;
+		deck: ReturnType<typeof prepare>;
+	} | null>(null);
+	const tail = useRef<{
+		deck: ReturnType<typeof prepare>;
+		duration: number;
+	} | null>(null);
+	const plan = useRef({ next, transition, onAdvance });
+	plan.current = { next, transition, onAdvance };
 	const latest = useRef({
 		onEvent,
 		onNotice,
@@ -72,10 +90,38 @@ export function AudioDeck({
 
 	useEffect(() => {
 		let active = true;
-		const audio = new Audio();
-		audio.preload = "auto";
-		audio.volume = Math.max(0, Math.min(1, latest.current.volume / 100));
-		let objectUrl: string | undefined;
+		const prepared = spare.current;
+		const deck = prepared?.key === itemKey ? prepared.deck : prepare(track);
+		if (prepared && prepared.deck !== deck) prepared.deck.close();
+		spare.current = null;
+		const audio = deck.audio;
+		let fading = tail.current;
+		tail.current = null;
+		let advancing = false;
+		let meter: ReturnType<typeof tailMeter> = null;
+		let measured = false;
+		let volumeLevel = latest.current.volume / 100;
+		const fadeStart = audio.currentTime;
+		function finishFade() {
+			fading?.deck.close();
+			fading = null;
+			audio.volume = volumeLevel;
+		}
+		function mix() {
+			if (!fading) {
+				audio.volume = volumeLevel;
+				return;
+			}
+			const fraction = Math.min(
+				1,
+				Math.max(0, (audio.currentTime - fadeStart) / fading.duration),
+			);
+			audio.volume = volumeLevel * Math.sin((fraction * Math.PI) / 2);
+			fading.deck.audio.volume =
+				volumeLevel * Math.cos((fraction * Math.PI) / 2);
+			if (fraction >= 1 || fading.deck.audio.ended) finishFade();
+		}
+		mix();
 		let ready = false;
 		let rawSponsor: unknown = null;
 		let segments: SponsorSegment[] = [];
@@ -128,16 +174,21 @@ export function AudioDeck({
 		}
 
 		syncVolumeRef.current = (value: number) => {
-			audio.volume = Math.max(0, Math.min(1, value / 100));
+			volumeLevel = Math.max(0, Math.min(1, value / 100));
+			mix();
 		};
 		refreshSponsorRef.current = refreshSegments;
 
 		controls.current = {
-			pause: () => audio.pause(),
+			pause: () => {
+				finishFade();
+				audio.pause();
+			},
 			resume: () => {
 				void audio.play().catch(() => emit("paused"));
 			},
 			seek: (seconds) => {
+				finishFade();
 				const dur = durationOf();
 				audio.currentTime = Math.max(
 					0,
@@ -147,7 +198,7 @@ export function AudioDeck({
 				emit(audio.paused ? "paused" : "playing");
 			},
 			volume: (value) => {
-				audio.volume = Math.max(0, Math.min(1, value / 100));
+				syncVolumeRef.current?.(value);
 			},
 		};
 
@@ -169,7 +220,23 @@ export function AudioDeck({
 		const onPause = () => {
 			if (!audio.ended) emit("paused");
 		};
-		const onEnded = () => emit("ended");
+		function advance(overlap: number) {
+			const next = plan.current.next;
+			if (!next || spare.current?.key !== next.key || advancing) return false;
+			if (overlap > 0 && spare.current.deck.audio.readyState < 3) return false;
+			if (spare.current.deck.audio.readyState >= 3) {
+				const incoming = spare.current.deck.audio;
+				incoming.volume = overlap > 0 ? 0 : volumeLevel;
+				void incoming.play().catch(() => {});
+			}
+			advancing = true;
+			if (overlap > 0) tail.current = { deck, duration: overlap };
+			plan.current.onAdvance(next.key);
+			return true;
+		}
+		const onEnded = () => {
+			if (!advancing && !advance(0)) emit("ended");
+		};
 		const onError = () =>
 			emit(
 				"error",
@@ -192,10 +259,6 @@ export function AudioDeck({
 		emit("loading");
 
 		if (track.source === "youtube") {
-			const preferAac =
-				audio.canPlayType('audio/webm; codecs="opus"') !== "probably" &&
-				audio.canPlayType('audio/mp4; codecs="mp4a.40.2"') !== "";
-			audio.src = `${backend}/api/stream?id=${encodeURIComponent(track.id)}${preferAac ? "&codec=aac" : ""}`;
 			if (
 				latest.current.skipPromotions &&
 				/^[\w-]{11}$/.test(track.id) &&
@@ -214,11 +277,7 @@ export function AudioDeck({
 					signal: sponsorAbort.signal,
 				})
 					.then((response) =>
-						response.ok
-							? response.json()
-							: response.status === 404
-								? []
-								: null,
+						response.ok ? response.json() : response.status === 404 ? [] : null,
 					)
 					.then((data) => {
 						if (!active || !data) return;
@@ -230,24 +289,40 @@ export function AudioDeck({
 					})
 					.finally(() => window.clearTimeout(timerId));
 			}
-		} else {
-			void localFile(track.id)
-				.then((file) => {
-					if (!active) return;
-					objectUrl = URL.createObjectURL(file);
-					audio.src = objectUrl;
-				})
-				.catch(() =>
-					emit(
-						"error",
-						"Arquivo ausente ou formato não suportado neste dispositivo.",
-					),
-				);
 		}
+		if (audio.error) onError();
+		else if (!audio.paused && audio.readyState >= 3) onPlaying();
+		else if (audio.readyState >= 3) onCanPlay();
 
 		const timer = window.setInterval(() => {
 			if (!audio.paused && !audio.ended) {
+				mix();
 				checkSkip();
+				const { next, transition } = plan.current;
+				const remaining = audio.duration - audio.currentTime;
+				if (next && next.key !== spare.current?.key && remaining <= 25) {
+					spare.current?.deck.close();
+					spare.current = { key: next.key, deck: prepare(next.track) };
+				}
+				if (
+					next &&
+					!fading &&
+					transition !== "gapless" &&
+					remaining > 0 &&
+					remaining <= Math.min(8, audio.duration / 3)
+				) {
+					if (transition === "automix" && !measured) {
+						measured = true;
+						try {
+							meter = tailMeter(audio);
+						} catch {
+							/* WebView without an audio tap */
+						}
+					}
+					const window =
+						transition === "automix" ? (meter?.quiet() ? 8 : 2) : 4;
+					if (remaining <= window && advance(remaining)) return;
+				}
 				emit("playing");
 			}
 		}, 250);
@@ -268,12 +343,18 @@ export function AudioDeck({
 			audio.removeEventListener("ended", onEnded);
 			audio.removeEventListener("error", onError);
 			audio.removeEventListener("timeupdate", onTimeUpdate);
-			audio.pause();
-			audio.removeAttribute("src");
-			audio.load();
-			if (objectUrl) URL.revokeObjectURL(objectUrl);
+			meter?.close();
+			fading?.deck.close();
+			if (tail.current?.deck !== deck) deck.close();
 		};
-	}, [track.id, track.source, track.seconds, controls]);
+	}, [itemKey, track, controls]);
+	useEffect(
+		() => () => {
+			spare.current?.deck.close();
+			tail.current?.deck.close();
+		},
+		[],
+	);
 
 	return null;
 }
@@ -295,6 +376,22 @@ export function useQueue() {
 	const controls = useRef<Transport | null>(null);
 	const index = queue.findIndex((x) => x.key === key);
 	const current = queue[index];
+	const next = useMemo(() => {
+		if (!current || repeat === "one") return undefined;
+		if (shuffle && queue.length > 1)
+			return queue[
+				(index + 1 + Math.floor(Math.random() * (queue.length - 1))) %
+					queue.length
+			];
+		return (
+			queue[index + 1] ??
+			(repeat === "all" && queue.length > 1 ? queue[0] : undefined)
+		);
+	}, [queue, index, current, shuffle, repeat]);
+	function advance(targetKey: string) {
+		setState({ status: "loading", position: 0, duration: 0 });
+		setKey(targetKey);
+	}
 
 	function select(targetKey: string) {
 		if (current?.key === targetKey) {
@@ -407,6 +504,8 @@ export function useQueue() {
 	return {
 		queue,
 		current,
+		next,
+		advance,
 		index,
 		state,
 		controls,

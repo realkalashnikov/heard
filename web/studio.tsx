@@ -42,10 +42,10 @@ import {
 import { MeshBackdrop, useArtworkGlow } from "./artwork";
 import { importFile, localLibrary, readPreference, remember } from "./library";
 import { Lyrics } from "./lyrics";
+import type { Transition } from './transition';
 import { LastfmSettings, LastfmTrack, useLastfm } from "./lastfm";
 import { useMediaSession } from "./media-session";
 import {
-	Albums,
 	Art,
 	CatalogState,
 	Feature,
@@ -116,6 +116,7 @@ export function Studio() {
 	const search = useRef<HTMLInputElement>(null);
 
 	const player = useQueue();
+	const [transition,setTransition] = useState<Transition>(() => readPreference('transition','gapless'));
 	const track = player.current?.track;
 	const glow = useArtworkGlow(track?.cover);
 	const lastfm = useLastfm(player.current?.key, track, player.state);
@@ -596,11 +597,11 @@ export function Studio() {
 								</p>
 							)}
 							{saved.length > 0 && (
-								<Albums
+								<Rows
 									entries={saved.map(
 										(x) => locals.find((y) => y.id === x.id) ?? x,
 									)}
-									onOpen={open}
+									actions={actions}
 								/>
 							)}
 							<h2 className="list-title">Neste dispositivo</h2>
@@ -918,6 +919,7 @@ export function Studio() {
 
 							<section className="settings-card">
 								<h3>Reprodução</h3>
+								<label className="setting"><span>Transição entre faixas</span><select className="select-field" value={transition} onChange={e=>{ const mode=e.target.value as Transition; setTransition(mode); remember('transition',mode); }}><option value="gapless">Sem intervalo</option><option value="crossfade">Crossfade · 4 s</option><option value="automix">Automix</option></select></label>
 								<label className="setting">
 									<span>
 										Pular segmentos da comunidade (SponsorBlock)
@@ -982,7 +984,8 @@ export function Studio() {
 
 			{player.current && track && (
 				<AudioDeck
-					key={player.current.key}
+					itemKey={player.current.key}
+					next={player.next} transition={transition} onAdvance={player.advance}
 					track={track}
 					controls={player.controls}
 					onEvent={player.onEvent}
