@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	camelotCompatibility,
 	DEFAULT_MODEL,
 	extractTrackFeatures,
 	forwardProbs,
@@ -52,4 +53,15 @@ test("extractTrackFeatures and planMixLocal produce bounded multi-style plans", 
 	expect(plan.style_scores.length).toBe(7);
 	expect(plan.seq.length).toBe(10);
 	expect(plan.glob.length).toBe(12);
+});
+
+test("camelotCompatibility rewards identical/relative/fifth keys and penalizes tritone clash", () => {
+	const cMaj = [1, 0, 0.4, 0, 0.8, 0.3, 0, 0.9, 0, 0.2, 0, 0.3];
+	const aMin = [0.6, 0, 0.3, 0, 0.8, 0.2, 0, 0.4, 0, 1, 0, 0.3];
+	const gMaj = [0.4, 0, 0.8, 0, 0.2, 0, 0.3, 1, 0, 0.3, 0, 0.8];
+	const fsMaj = [0, 0.8, 0, 0.3, 0, 0.3, 1, 0, 0.4, 0, 0.8, 0.2];
+	expect(camelotCompatibility(cMaj, cMaj)).toBe(1);
+	expect(camelotCompatibility(cMaj, aMin)).toBe(1);
+	expect(camelotCompatibility(cMaj, gMaj)).toBeGreaterThanOrEqual(0.9);
+	expect(camelotCompatibility(cMaj, fsMaj)).toBeLessThan(0.3);
 });

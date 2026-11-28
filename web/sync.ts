@@ -7,7 +7,6 @@ export const SYNC_KEYS = [
 	"backdrop",
 	"mesh",
 	"transition",
-	"autoplay",
 	"lyrics-prefs",
 	"sponsorblock",
 	"sponsorblock-categories",

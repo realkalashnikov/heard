@@ -10,6 +10,7 @@ import type { TransportEvent } from "./playback";
 import { type Account, enqueue, flush, fm, songFields } from "./scrobbles";
 import { bestImage, FmCover, type FmImage } from "./fm-cover";
 import { ListeningChart } from "./fm-history";
+import { pauseHistorySync, startHistorySync } from "./fm-sync";
 import { openExternalUrl } from "./external";
 import { onProfileSync } from "./sync";
 
@@ -77,11 +78,13 @@ export function useLastfm(
 			}
 		};
 		void sync();
+		void startHistorySync(account);
 		const timer = window.setInterval(sync, 60000);
 		window.addEventListener("online", sync);
 		return () => {
 			clearInterval(timer);
 			window.removeEventListener("online", sync);
+			pauseHistorySync(account.user);
 		};
 	}, [account]);
 	useEffect(() => {

@@ -77,6 +77,13 @@ describe("karaoke scoring helpers", () => {
 });
 
 describe("jamHandler", () => {
+	test("health endpoint reports active storage backend", async () => {
+		const res = await callJam("GET", "/api/jam?health=1");
+		expect(res.status).toBe(200);
+		expect(res.json.ok).toBe(true);
+		expect(["memory", "neon"]).toContain(res.json.storage as string);
+	});
+
 	test("creates room, joins guest, enqueues track, and ranks karaoke scores", async () => {
 		const created = await callJam("POST", "/api/jam", {
 			action: "create",

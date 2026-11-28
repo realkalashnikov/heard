@@ -721,9 +721,6 @@ export function useQueue() {
 	const [repeat, setRepeat] = useState<RepeatMode>(() =>
 		readPreference("repeat", "off"),
 	);
-	const [autoplay, setAutoplay] = useState(() =>
-		readPreference("autoplay", true),
-	);
 	const [state, setState] = useState<TransportEvent>(() => {
 		const saved = readSession();
 		return {
@@ -753,7 +750,7 @@ export function useQueue() {
 	}, [queue, index, current, shuffle, repeat]);
 	function advance(targetKey: string) {
 		setState({ status: "loading", position: 0, duration: 0 });
-		if (autoplay && repeat !== "all") {
+		if (repeat !== "all") {
 			setQueue((previous) => {
 				const targetIdx = previous.findIndex((x) => x.key === targetKey);
 				// Keep at most 1 previous track for Back navigation so Autoplay queue stays clean
@@ -815,20 +812,6 @@ export function useQueue() {
 				if (fresh.length >= 8) break;
 			}
 			return fresh.length ? [...previous, ...fresh] : previous;
-		});
-	}
-
-	function toggleAutoplay() {
-		setAutoplay((value) => {
-			const next = !value;
-			remember("autoplay", next);
-			if (!next) {
-				setQueue((previous) => {
-					const pos = previous.findIndex((x) => x.key === key);
-					return previous.filter((item, i) => i <= pos || !item.auto);
-				});
-			}
-			return next;
 		});
 	}
 
@@ -929,7 +912,6 @@ export function useQueue() {
 		controls,
 		shuffle,
 		repeat,
-		autoplay,
 		append,
 		appendAuto,
 		replaceQueue,
@@ -941,6 +923,5 @@ export function useQueue() {
 		clear,
 		toggleShuffle,
 		cycleRepeat,
-		toggleAutoplay,
 	};
 }

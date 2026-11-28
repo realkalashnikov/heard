@@ -1,7 +1,15 @@
-import { useEffect } from "react";
 import type { Entry } from "../packages/core/src/catalog";
 import { DEFAULT_LYRIC_PREFS, type LyricPrefs } from "../packages/core/src/lyrics";
 import { useLyrics } from "./use-lyrics";
+
+const CJK_RE = /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
+
+function needsTrailingSpace(current: string, next?: string): boolean {
+	if (!next || /\s$/.test(current) || /^\s/.test(next)) return false;
+	if (/^[,.;:!?)\]}'"”’…—–]/.test(next)) return false;
+	if (CJK_RE.test(current) && CJK_RE.test(next)) return false;
+	return true;
+}
 
 export function Lyrics({
 	track,
@@ -11,7 +19,6 @@ export function Lyrics({
 	compact = false,
 	prefs = DEFAULT_LYRIC_PREFS,
 	onSeek,
-	onSourceChange,
 }: {
 	track?: Entry;
 	position: number;
@@ -20,7 +27,6 @@ export function Lyrics({
 	compact?: boolean;
 	prefs?: LyricPrefs;
 	onSeek?: (seconds: number) => void;
-	onSourceChange?: (provider: string | null) => void;
 }) {
 	const { lyrics, lines, message, synced, current, activeLine } = useLyrics({
 		track,
@@ -31,10 +37,6 @@ export function Lyrics({
 	});
 
 	const provider = lyrics?.provider ?? null;
-	useEffect(() => {
-		onSourceChange?.(provider);
-	}, [provider, onSourceChange]);
-
 	const writersText = lyrics?.writers?.length
 		? lyrics.writers.join(", ")
 		: null;
@@ -43,11 +45,6 @@ export function Lyrics({
 		<section
 			className={`lyrics ${compact ? "compact" : ""} ${prefs.focusMode ? "focus-mode" : ""}`}
 		>
-			{!onSourceChange && provider && (
-				<header className="lyric-source-bar">
-					<span className="lyric-source-pill">Fonte · {provider}</span>
-				</header>
-			)}
 			{lines.length ? (
 				<div className="lyrics-lines">
 					{lines.map((line, i) => {
@@ -74,14 +71,20 @@ export function Lyrics({
 							>
 								<span className="lyric-main">
 									{isActive && !prefs.reducedMotion && line.words?.length
-										? line.words.map((word, index) => (
-												<span
-													key={`${index}:${word.start}`}
-													className="lyric-word"
-												>
-													{word.text}
-												</span>
-											))
+										? line.words.map((word, index) => {
+												const nextWord = line.words?.[index + 1]?.text;
+												const display = needsTrailingSpace(word.text, nextWord)
+													? `${word.text} `
+													: word.text;
+												return (
+													<span
+														key={`${index}:${word.start}`}
+														className="lyric-word"
+													>
+														{display}
+													</span>
+												);
+											})
 										: line.text}
 									{line.repeatBadge && (
 										<span className="lyric-repeat">{line.repeatBadge}×</span>
@@ -105,7 +108,7 @@ export function Lyrics({
 			) : (
 				<p className="plain">{lyrics?.plain || message}</p>
 			)}
-			{(writersText || lyrics?.copyright) && (
+			{(writersText || lyrics?.copyright || provider) && (
 				<footer className="lyric-credits">
 					{writersText && (
 						<p className="lyric-writers">
@@ -115,6 +118,9 @@ export function Lyrics({
 					)}
 					{lyrics?.copyright && (
 						<small className="lyric-copyright">{lyrics.copyright}</small>
+					)}
+					{provider && (
+						<small className="lyric-provider">Letra · {provider}</small>
 					)}
 				</footer>
 			)}

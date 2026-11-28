@@ -850,11 +850,19 @@ input[type="range"].karaoke-slider::-moz-range-thumb {
 	color: rgba(255, 255, 255, 0.86);
 }
 
-.lyric-copyright {
+.lyric-copyright,
+.lyric-provider {
 	display: block;
 	font-size: 0.78rem;
 	line-height: 1.45;
 	color: rgba(255, 255, 255, 0.5);
+}
+
+.lyric-provider {
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	font-weight: 600;
+	opacity: 0.85;
 }
 
 .lyrics .plain {

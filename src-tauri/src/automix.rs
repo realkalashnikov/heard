@@ -427,45 +427,187 @@ pub fn forward_probs(w: &ModelWeights, seq: &[[f32; BINS]; 10], glob: &[f32; 12]
     probs
 }
 
+const KS_MAJOR: [f32; 12] = [
+    6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88,
+];
+const KS_MINOR: [f32; 12] = [
+    6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17,
+];
+const FIFTHS_INDEX: [i32; 12] = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+
+fn detect_camelot_key(chroma: &[f32; 12]) -> (i32, bool) {
+    let mut best_corr = f32::NEG_INFINITY;
+    let mut best_root = 0usize;
+    let mut best_minor = false;
+    for root in 0..12 {
+        let mut maj = 0.0_f32;
+        let mut min = 0.0_f32;
+        for i in 0..12 {
+            let c = chroma[(root + i) % 12];
+            maj += c * KS_MAJOR[i];
+            min += c * KS_MINOR[i];
+        }
+        if maj > best_corr {
+            best_corr = maj;
+            best_root = root;
+            best_minor = false;
+        }
+        if min > best_corr {
+            best_corr = min;
+            best_root = root;
+            best_minor = true;
+        }
+    }
+    let major_equiv = if best_minor {
+        (best_root + 3) % 12
+    } else {
+        best_root
+    };
+    (FIFTHS_INDEX[major_equiv], best_minor)
+}
+
+fn camelot_compatibility(chroma_a: &[f32; 12], chroma_b: &[f32; 12]) -> f32 {
+    let (pos_a, min_a) = detect_camelot_key(chroma_a);
+    let (pos_b, min_b) = detect_camelot_key(chroma_b);
+    let raw_dist = (pos_a - pos_b).abs();
+    let dist = raw_dist.min(12 - raw_dist);
+    if dist == 0 {
+        1.0
+    } else if dist == 1 && min_a == min_b {
+        0.92
+    } else if dist == 1 {
+        0.72
+    } else if dist == 2 && min_a == min_b {
+        0.52
+    } else {
+        0.18
+    }
+}
+
+fn snap_cue_to_onset(
+    onset: &[f32],
+    base_sec: f32,
+    from_tail: bool,
+    beat_sec: f32,
+    max_sec: f32,
+) -> f32 {
+    if onset.len() < HZ {
+        return base_sec;
+    }
+    let half_beat_f = ((beat_sec * 0.45 * HZ as f32).round() as usize).max(2);
+    let base_f = (base_sec * HZ as f32).round().max(0.0) as usize;
+    let center_f = if from_tail {
+        onset.len().saturating_sub(1 + base_f)
+    } else {
+        base_f.min(onset.len() - 1)
+    };
+    let lo = center_f.saturating_sub(half_beat_f);
+    let hi = (center_f + half_beat_f).min(onset.len() - 1);
+    let mut best_f = center_f;
+    let mut best_val = onset[center_f];
+    for (f, &v) in onset.iter().enumerate().take(hi + 1).skip(lo) {
+        if v > best_val {
+            best_val = v;
+            best_f = f;
+        }
+    }
+    let snapped = if from_tail {
+        (onset.len() - 1 - best_f) as f32 / HZ as f32
+    } else {
+        best_f as f32 / HZ as f32
+    };
+    ((snapped * 20.0).round() / 20.0).clamp(0.0, max_sec)
+}
+
 pub fn plan(tail: &TrackFeatures, head: &TrackFeatures, model: Option<&AutomixModel>) -> MixPlan {
     let active: &AutomixModel = model
         .filter(|m| m.is_valid())
         .unwrap_or_else(|| default_model());
 
+    let bpm_a = tail.bpm.clamp(65.0, 185.0);
+    let bpm_b = head.bpm.clamp(65.0, 185.0);
+    let beat_sec = (60.0 / bpm_a).clamp(0.32, 0.95);
+    let harmonic_compat = camelot_compatibility(&tail.chroma, &head.chroma);
+
     const CUE_OUT_OPTS: [f32; 3] = [0.0, 2.0, 4.0];
     const CUE_IN_OPTS: [f32; 3] = [0.0, 1.5, 3.0];
-    const OVERLAP_OPTS: [f32; 5] = [2.5, 4.0, 6.0, 8.0, 10.0];
+    let overlap_opts: [f32; 4] = [
+        ((beat_sec * 8.0 * 10.0).round() / 10.0).clamp(4.5, 9.0),
+        ((beat_sec * 12.0 * 10.0).round() / 10.0).clamp(5.5, 9.5),
+        ((beat_sec * 16.0 * 10.0).round() / 10.0).clamp(6.5, 10.0),
+        7.0,
+    ];
 
     let mut best_score = f32::NEG_INFINITY;
     let mut best_style = MixStyle::Clean;
     let mut best_cue_out = 0.0_f32;
     let mut best_cue_in = 0.0_f32;
-    let mut best_overlap = 4.0_f32;
+    let mut best_overlap = 6.0_f32;
     let mut best_probs = [0.5_f32; 9];
     let mut best_seq = [[0.0_f32; BINS]; 10];
     let mut best_glob = [0.0_f32; 12];
 
     for &cue_out in &CUE_OUT_OPTS {
         for &cue_in in &CUE_IN_OPTS {
-            for &overlap in &OVERLAP_OPTS {
+            for &overlap in &overlap_opts {
                 let (seq, glob) = build_candidate_inputs(tail, head, cue_out, cue_in, overlap);
                 let probs = forward_probs(&active.weights, &seq, &glob);
+                let bpm_gap = glob[2];
+                let onset_align = glob[4];
+                let bass_clash = glob[7];
+                let mid_clash = glob[8];
+
+                let mut adjusted = [0.0_f32; 7];
+                adjusted.copy_from_slice(&probs[..7]);
+                if harmonic_compat >= 0.85 {
+                    adjusted[0] += 0.07;
+                    if bass_clash > 0.22 {
+                        adjusted[1] += 0.10;
+                    }
+                } else if harmonic_compat <= 0.25 {
+                    adjusted[0] -= 0.12;
+                    adjusted[4] += 0.09;
+                    adjusted[5] += 0.08;
+                    adjusted[2] += 0.06;
+                }
+                if mid_clash > 0.36 {
+                    adjusted[0] -= 0.10;
+                    adjusted[1] -= 0.05;
+                    adjusted[4] += 0.08;
+                    adjusted[3] += 0.07;
+                }
+                if onset_align > 0.55 && bpm_gap <= 0.085 {
+                    adjusted[1] += 0.07;
+                }
+
                 let mut top_idx = 0usize;
-                let mut top_prob = probs[0];
-                for (i, &p) in probs[..7].iter().enumerate().skip(1) {
+                let mut top_prob = adjusted[0];
+                for (i, &p) in adjusted.iter().enumerate().skip(1) {
                     if p > top_prob {
                         top_prob = p;
                         top_idx = i;
                     }
                 }
-                let combined = 0.65 * top_prob + 0.35 * probs[7];
+                let vocal_penalty = if mid_clash > 0.38 && overlap > 7.5 {
+                    0.06
+                } else {
+                    0.0
+                };
+                let combined = 0.62 * top_prob.clamp(0.0, 1.0)
+                    + 0.32 * probs[7]
+                    + 0.06 * harmonic_compat
+                    - vocal_penalty;
                 if combined > best_score {
                     best_score = combined;
                     best_style = STYLES[top_idx];
                     best_cue_out = cue_out;
                     best_cue_in = cue_in;
                     best_overlap = overlap;
-                    best_probs = probs;
+                    for i in 0..7 {
+                        best_probs[i] = adjusted[i].clamp(0.0, 1.0);
+                    }
+                    best_probs[7] = probs[7];
+                    best_probs[8] = probs[8];
                     best_seq = seq;
                     best_glob = glob;
                 }
@@ -473,8 +615,17 @@ pub fn plan(tail: &TrackFeatures, head: &TrackFeatures, model: Option<&AutomixMo
         }
     }
 
-    let bpm_a = tail.bpm.clamp(65.0, 185.0);
-    let bpm_b = head.bpm.clamp(65.0, 185.0);
+    let locked_cue_out = if tail.beat_conf >= 0.22 {
+        snap_cue_to_onset(&tail.onset, best_cue_out, true, beat_sec, 7.0)
+    } else {
+        best_cue_out
+    };
+    let locked_cue_in = if head.beat_conf >= 0.22 {
+        snap_cue_to_onset(&head.onset, best_cue_in, false, beat_sec, 5.0)
+    } else {
+        best_cue_in
+    };
+
     let bpm_gap = best_glob[2];
     let beat_ms = (60_000.0 / bpm_a).clamp(320.0, 950.0);
     let bpm_match = best_probs[8] >= 0.5 && bpm_gap <= 0.095;
@@ -484,8 +635,8 @@ pub fn plan(tail: &TrackFeatures, head: &TrackFeatures, model: Option<&AutomixMo
 
     MixPlan {
         seconds: (best_overlap * 10.0).round() / 10.0,
-        cue_out: best_cue_out,
-        cue_in: best_cue_in,
+        cue_out: locked_cue_out,
+        cue_in: locked_cue_in,
         style: best_style,
         bpm_a,
         bpm_b,

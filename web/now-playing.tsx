@@ -11,7 +11,7 @@ import {
 	Star,
 	UsersThree,
 } from "@phosphor-icons/react";
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import type { LyricPrefs } from "../packages/core/src/lyrics";
 import { type ArtworkTheme, StageBackdrop } from "./artwork";
@@ -107,7 +107,6 @@ export function NowPlaying({
 	onSetKaraokeOpen,
 	onSetVocalLevel,
 }: NowPlayingProps) {
-	const [lyricSource, setLyricSource] = useState<string | null>(null);
 	const RepeatIcon = repeat === "one" ? RepeatOnce : Repeat;
 
 	useEffect(() => {
@@ -322,13 +321,6 @@ export function NowPlaying({
 				{nowLyrics && (
 					<div className="now-lyrics-stage">
 						<div className="now-lyrics-col">
-							{lyricSource && (
-								<div className="now-lyrics-head">
-									<span className="lyric-source-pill">
-										Letra · {lyricSource}
-									</span>
-								</div>
-							)}
 							<div className="now-lyrics-panel">
 								<Lyrics
 									controls={controls}
@@ -338,7 +330,6 @@ export function NowPlaying({
 									position={position}
 									prefs={lyricPrefs}
 									onSeek={onSeek}
-									onSourceChange={setLyricSource}
 								/>
 							</div>
 						</div>

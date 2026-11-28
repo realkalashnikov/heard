@@ -660,6 +660,77 @@ function detectLeadingQuietSec(rms: number[]): number {
 	return clamp(Math.round((quietFrames / HZ) * 2) / 2, 0, 5);
 }
 
+// Krumhansl-Schmuckler major/minor templates for Camelot harmonic key estimation
+const KS_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KS_MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+const FIFTHS_INDEX = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5];
+
+function detectCamelotKey(chroma: number[]): { pos: number; minor: boolean } {
+	let bestCorr = Number.NEGATIVE_INFINITY;
+	let bestRoot = 0;
+	let bestMinor = false;
+	for (let root = 0; root < 12; root++) {
+		let maj = 0;
+		let min = 0;
+		for (let i = 0; i < 12; i++) {
+			const c = chroma[(root + i) % 12] ?? 0;
+			maj += c * KS_MAJOR[i];
+			min += c * KS_MINOR[i];
+		}
+		if (maj > bestCorr) {
+			bestCorr = maj;
+			bestRoot = root;
+			bestMinor = false;
+		}
+		if (min > bestCorr) {
+			bestCorr = min;
+			bestRoot = root;
+			bestMinor = true;
+		}
+	}
+	// Relative minor shares the same Camelot wheel position as its relative major (+3 semitones)
+	const majorEquiv = bestMinor ? (bestRoot + 3) % 12 : bestRoot;
+	return { pos: FIFTHS_INDEX[majorEquiv], minor: bestMinor };
+}
+
+export function camelotCompatibility(chromaA: number[], chromaB: number[]): number {
+	const a = detectCamelotKey(chromaA);
+	const b = detectCamelotKey(chromaB);
+	const rawDist = Math.abs(a.pos - b.pos);
+	const dist = Math.min(rawDist, 12 - rawDist);
+	if (dist === 0) return 1.0; // Same key or relative major/minor
+	if (dist === 1 && a.minor === b.minor) return 0.92; // Adjacent Camelot fifth
+	if (dist === 1) return 0.72;
+	if (dist === 2 && a.minor === b.minor) return 0.52;
+	return 0.18; // Tonal clash — prefer echo/reverb/filter transition
+}
+
+function snapCueToOnset(
+	onset: number[],
+	baseSec: number,
+	fromTail: boolean,
+	beatSec: number,
+	maxSec: number,
+): number {
+	if (onset.length < HZ) return baseSec;
+	const halfBeatF = Math.max(2, Math.round(beatSec * 0.45 * HZ));
+	const centerF = fromTail
+		? Math.max(0, onset.length - 1 - Math.round(baseSec * HZ))
+		: Math.min(onset.length - 1, Math.round(baseSec * HZ));
+	const lo = Math.max(0, centerF - halfBeatF);
+	const hi = Math.min(onset.length - 1, centerF + halfBeatF);
+	let bestF = centerF;
+	let bestVal = onset[centerF] ?? 0;
+	for (let f = lo; f <= hi; f++) {
+		if ((onset[f] ?? 0) > bestVal) {
+			bestVal = onset[f] ?? 0;
+			bestF = f;
+		}
+	}
+	const snapped = fromTail ? (onset.length - 1 - bestF) / HZ : bestF / HZ;
+	return clamp(Math.round(snapped * 20) / 20, 0, maxSec);
+}
+
 export function planMixLocal(
 	tail: TrackFeatures,
 	head: TrackFeatures,
@@ -668,15 +739,28 @@ export function planMixLocal(
 	const active = model ?? currentModel() ?? DEFAULT_MODEL;
 	const quietOut = detectTrailingQuietSec(tail.rms);
 	const quietIn = detectLeadingQuietSec(head.rms);
+	const bpmA = clamp(tail.bpm, 65, 185);
+	const bpmB = clamp(head.bpm, 65, 185);
+	const beatSec = clamp(60 / bpmA, 0.32, 0.95);
+	const harmonicCompat = camelotCompatibility(tail.chroma, head.chroma);
+
 	const cueOutOpts = Array.from(new Set([quietOut, quietOut + 2, quietOut + 4]));
 	const cueInOpts = Array.from(new Set([quietIn, quietIn + 1.5, quietIn + 3]));
-	const overlapOpts = [5.5, 7, 8.5, 10];
+	// Beat-quantized overlap candidates (8, 12, 16 beats clamped to 4.5..10s) alongside standard anchors
+	const overlapOpts = Array.from(
+		new Set([
+			clamp(Math.round(beatSec * 8 * 10) / 10, 4.5, 9),
+			clamp(Math.round(beatSec * 12 * 10) / 10, 5.5, 9.5),
+			clamp(Math.round(beatSec * 16 * 10) / 10, 6.5, 10),
+			7,
+		]),
+	);
 
 	let bestScore = Number.NEGATIVE_INFINITY;
 	let bestStyle: MixStyle = "clean";
 	let bestCueOut = 0;
 	let bestCueIn = 0;
-	let bestOverlap = 4;
+	let bestOverlap = 6;
 	let bestProbs = new Array<number>(9).fill(0.5);
 	let bestSeq: number[][] = [];
 	let bestGlob: number[] = [];
@@ -692,22 +776,53 @@ export function planMixLocal(
 					overlap,
 				);
 				const probs = forwardProbs(active.weights, seq, glob);
+				const bpmGap = glob[2] ?? 0;
+				const onsetAlign = glob[4] ?? 0;
+				const bassClash = glob[7] ?? 0;
+				const midClash = glob[8] ?? 0;
+
+				// Musical intelligence layer: Camelot harmony + vocal-band clash avoidance + rhythmic lock
+				const adjusted = probs.slice(0, 7);
+				if (harmonicCompat >= 0.85) {
+					adjusted[0] += 0.07; // clean
+					if (bassClash > 0.22) adjusted[1] += 0.1; // bass_swap
+				} else if (harmonicCompat <= 0.25) {
+					adjusted[0] -= 0.12; // avoid clashing clean crossfade
+					adjusted[4] += 0.09; // echo_out
+					adjusted[5] += 0.08; // reverb_wash
+					adjusted[2] += 0.06; // lowpass_sweep
+				}
+				if (midClash > 0.36) {
+					adjusted[0] -= 0.1;
+					adjusted[1] -= 0.05;
+					adjusted[4] += 0.08; // echo_out clears outgoing vocals
+					adjusted[3] += 0.07; // highpass_exit
+				}
+				if (onsetAlign > 0.55 && bpmGap <= 0.085) {
+					adjusted[1] += 0.07; // bass_swap shines when beats align
+				}
+
 				let topIdx = 0;
-				let topProb = probs[0];
+				let topProb = adjusted[0];
 				for (let i = 1; i < 7; i++) {
-					if (probs[i] > topProb) {
-						topProb = probs[i];
+					if (adjusted[i] > topProb) {
+						topProb = adjusted[i];
 						topIdx = i;
 					}
 				}
-				const combined = 0.65 * topProb + 0.35 * probs[7];
+				const vocalPenalty = midClash > 0.38 && overlap > 7.5 ? 0.06 : 0;
+				const combined =
+					0.62 * clamp(topProb, 0, 1) +
+					0.32 * probs[7] +
+					0.06 * harmonicCompat -
+					vocalPenalty;
 				if (combined > bestScore) {
 					bestScore = combined;
 					bestStyle = MIX_STYLES[topIdx];
 					bestCueOut = cueOut;
 					bestCueIn = cueIn;
 					bestOverlap = overlap;
-					bestProbs = probs;
+					bestProbs = [...adjusted.map((v) => clamp(v, 0, 1)), probs[7], probs[8]];
 					bestSeq = seq;
 					bestGlob = glob;
 				}
@@ -715,13 +830,21 @@ export function planMixLocal(
 		}
 	}
 
-	const bpmA = clamp(tail.bpm, 65, 185);
-	const bpmB = clamp(head.bpm, 65, 185);
+	// Phase-lock cues to nearest strong onset transient when rhythm confidence is clear
+	const lockedCueOut =
+		tail.beat_conf >= 0.22
+			? snapCueToOnset(tail.onset, bestCueOut, true, beatSec, 7)
+			: bestCueOut;
+	const lockedCueIn =
+		head.beat_conf >= 0.22
+			? snapCueToOnset(head.onset, bestCueIn, false, beatSec, 5)
+			: bestCueIn;
+
 	const bpmGap = bestGlob[2] ?? 0;
 	return {
 		seconds: Math.round(bestOverlap * 10) / 10,
-		cue_out: bestCueOut,
-		cue_in: bestCueIn,
+		cue_out: lockedCueOut,
+		cue_in: lockedCueIn,
 		style: bestStyle,
 		bpm_a: bpmA,
 		bpm_b: bpmB,

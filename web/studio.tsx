@@ -9,7 +9,6 @@ import {
 import {
 	ArrowLeft,
 	Faders,
-	Infinity as InfinityIcon,
 	MagnifyingGlass,
 	Minus,
 	Play,
@@ -388,9 +387,9 @@ export function Studio() {
 		if (player.state.status !== "error") setDismissedError("");
 	}, [player.state.status]);
 
-	// Automatic Queue Recommendations (Autoplay): keep at least 5 upcoming tracks filled seamlessly without repeats
+	// Automatic Queue Recommendations (always on): keep at least 5 upcoming tracks filled seamlessly without repeats
 	useEffect(() => {
-		if (!player.autoplay || !track || player.index < 0) return;
+		if (!track || player.index < 0) return;
 		const remaining = player.queue.length - 1 - player.index;
 		if (remaining >= 5) return;
 		const seedTrack =
@@ -426,7 +425,6 @@ export function Studio() {
 			if (autoSeedRef.current === seedKey) autoSeedRef.current = "";
 		};
 	}, [
-		player.autoplay,
 		player.index,
 		player.queue,
 		player.appendAuto,
@@ -913,17 +911,8 @@ export function Studio() {
 					{page === "queue" && (
 						<>
 							<PageHeading title="Fila de reprodução">
-								<div className="connection-actions">
-									<button
-										type="button"
-										className={`pill ${player.autoplay ? "accent" : "quiet"}`}
-										aria-pressed={player.autoplay}
-										onClick={player.toggleAutoplay}
-									>
-										<InfinityIcon size={16} weight="bold" />
-										{player.autoplay ? "Autoplay ligado" : "Autoplay desligado"}
-									</button>
-									{player.queue.length > 0 && (
+								{player.queue.length > 0 && (
+									<div className="connection-actions">
 										<button
 											type="button"
 											className="pill quiet"
@@ -931,8 +920,8 @@ export function Studio() {
 										>
 											<Trash size={15} /> Limpar fila
 										</button>
-									)}
-								</div>
+									</div>
+								)}
 							</PageHeading>
 							{!player.queue.length && <PlaybackEmpty onSearch={() => go("search")} />}
 							{(() => {
@@ -1176,18 +1165,6 @@ export function Studio() {
 
 									<section className="settings-card">
 										<h3>Reprodução</h3>
-										<label className="setting">
-											<span>
-												Autoplay
-												<small>Continua com faixas parecidas</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={player.autoplay}
-												onChange={player.toggleAutoplay}
-											/>
-										</label>
 										<label className="setting">
 											<span>Transição</span>
 											<select

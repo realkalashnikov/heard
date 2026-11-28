@@ -302,7 +302,7 @@ export function useJam(opts: {
 
 		const timer = window.setInterval(() => {
 			void tick();
-		}, 2000);
+		}, 1500);
 		return () => {
 			alive = false;
 			window.clearInterval(timer);
@@ -360,7 +360,8 @@ export function JamPanel({
 					<h1>Jam & Karaokê</h1>
 					<p className="queue-recs-sub">
 						Ouçam sincronizados, montem a fila juntos e disputem no ranking de
-						Karaokê.
+						Karaokê. Microfone 100% local — ninguém na sala ouve sua voz, só a
+						pontuação.
 					</p>
 				</div>
 				{jam.room && (
