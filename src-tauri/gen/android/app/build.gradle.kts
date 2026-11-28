@@ -39,6 +39,8 @@ android {
             }
         }
         getByName("release") {
+            // ponytail: debug signing lets beta testers sideload directly; swap to a dedicated release keystore before Play Store distribution.
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                enable = true
             }

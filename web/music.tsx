@@ -1,4 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	ArrowRight,
@@ -39,12 +39,7 @@ export const backend =
 
 export function streamUrl(videoId: string, codec: "opus" | "aac" = "opus") {
 	if (isTauri()) {
-		const isWin =
-			typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
-		const origin = isWin
-			? "http://heardstream.localhost"
-			: "heardstream://localhost";
-		return `${origin}/${encodeURIComponent(videoId)}?codec=${codec}`;
+		return `${convertFileSrc(videoId, "heardstream")}?codec=${codec}`;
 	}
 	return `${backend}/api/stream?id=${encodeURIComponent(videoId)}${codec === "aac" ? "&codec=aac" : ""}`;
 }
