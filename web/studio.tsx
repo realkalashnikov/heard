@@ -859,7 +859,7 @@ export function Studio() {
 								</div>
 
 								{nowLyrics && (
-									<div className="now-lyrics-panel glass-card on-dark">
+									<div className="now-lyrics-panel">
 										<Lyrics
 											compact
 											track={track}
