@@ -177,6 +177,7 @@ async function resolveStream(
 	const work = (async () => {
 		const yt = await getStreamClient();
 		const poToken = process.env.YOUTUBE_PO_TOKEN?.trim() || undefined;
+		let loginRequired = 0;
 		for (const client of CLIENTS) {
 			try {
 				const info = await yt.getBasicInfo(videoId, {
@@ -187,7 +188,11 @@ async function resolveStream(
 					info.streaming_data?.adaptive_formats ?? [],
 					codec,
 				);
-				if (!format?.url) continue;
+				if (!format?.url) {
+					if (info.playability_status?.status === 'LOGIN_REQUIRED') loginRequired++;
+					console.warn('stream: no audio', client, info.playability_status?.status);
+					continue;
+				}
 				const resolved: ResolvedStream = {
 					url: format.url,
 					mime: format.mime_type.split(";")[0]?.trim() || "audio/webm",
@@ -201,10 +206,11 @@ async function resolveStream(
 				}
 				streamCache.set(key, resolved);
 				return resolved;
-			} catch {
-				/* Try next YouTube client identity. */
+			} catch (error) {
+				console.warn('stream: player request failed', client, error instanceof Error ? error.name : 'unknown');
 			}
 		}
+		if (loginRequired === CLIENTS.length) throw new StreamLoginRequired();
 		throw new Error("Stream de áudio indisponível para esta faixa.");
 	})();
 
@@ -385,12 +391,12 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 		} finally {
 			reader.releaseLock();
 		}
-	} catch {
+	} catch (error) {
 		if (!res.headersSent) {
 			res.setHeader("Content-Type", "application/json");
 			res
-				.writeHead(502)
-				.end(JSON.stringify({ error: "Stream de áudio indisponível." }));
+				.writeHead(error instanceof StreamLoginRequired ? 503 : 502)
+				.end(JSON.stringify({ error: error instanceof StreamLoginRequired ? 'O YouTube exige uma sessão para reproduzir esta faixa a partir do servidor.' : 'Stream de áudio indisponível.' }));
 		} else if (!res.writableEnded) {
 			res.end();
 		}
@@ -399,3 +405,5 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 		res.off("close", onClose);
 	}
 }
+
+class StreamLoginRequired extends Error {}
