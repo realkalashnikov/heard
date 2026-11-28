@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import { catalogResponse } from './server/music.ts';
 import { lastfmHandler } from './server/lastfm.ts';
 import { streamHandler } from './server/stream.ts';
+import { lyricsHandler } from './server/lyrics.ts';
 
 export default defineConfig({
 	plugins: [{
@@ -14,6 +15,7 @@ export default defineConfig({
 				const url = new URL(req.url ?? '/', 'http://localhost');
 				if (url.pathname === '/api/lastfm') return lastfmHandler(req, res);
 				if (url.pathname === '/api/stream') return streamHandler(req, res);
+				if (url.pathname === '/api/lyrics') return lyricsHandler(req, res);
 				if (url.pathname !== '/api/music' || req.method !== 'GET') return next();
 				url.pathname = url.searchParams.has('feed') ? '/api/home' : url.searchParams.has('id') ? '/api/browse' : '/api/search';
 				const response = await catalogResponse(url);
