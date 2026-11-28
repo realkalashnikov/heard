@@ -2,7 +2,7 @@
 
 [Abrir o Heard](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/). Busque músicas, artistas e álbuns no YouTube Music, navegue pelas estantes da página inicial e ouça áudio direto e sem anúncios pelo reprodutor em segundo plano. A disponibilidade de reprodução depende do YouTube e da região.
 
-Favoritas e arquivos importados ficam no dispositivo entre sessões. Em **Tocando agora**, abra **Letras** para acompanhar os versos ou clique numa linha para ouvi-la. O Heard prefere tempos por palavra, depois por linha e, por último, texto simples. Consulta Deezer, LRCLIB e Letras.mus; Musixmatch requer `MUSIXMATCH_API_KEY` no servidor. A disponibilidade depende da gravação e da licença de cada fonte.
+Favoritas e arquivos importados ficam no dispositivo entre sessões. Em **Tocando agora**, abra **Letras** para acompanhar os versos ou clique numa linha para ouvi-la. O Heard prefere tempos por palavra, depois por linha e, por último, texto simples. Consulta Deezer, Musixmatch (API desktop), LRCLIB e Letras.mus sem exigir chave pessoal. A disponibilidade depende da gravação e da licença de cada fonte.
 
 Em **Ajustes → Reprodução**, escolha **Sem intervalo** (pré-carrega a próxima faixa), **Crossfade** (até quatro segundos) ou **Automix** (antecipa a mistura quando o final fica mais baixo). Se a plataforma não oferecer leitura do nível de áudio, Automix usa uma transição curta. A continuidade depende do buffer e do decodificador do dispositivo. O SponsorBlock continua configurável por categoria.
 
@@ -14,11 +14,13 @@ Em **Ajustes → Reprodução**, escolha **Sem intervalo** (pré-carrega a próx
 
 ![Página inicial no aplicativo Heard para Windows](docs/app-windows.png)
 
-[Configurar Last.fm](docs/integracoes.md): autorização, scrobbles com fila offline, curtidas e histórico em **Ajustes**. Consulte `.env.example` para todas as variáveis suportadas na web, funções serverless e builds nativos.
+[Last.fm](docs/integracoes.md) tem aba própria para histórico, perfil, curtidas e rankings. Consulte `.env.example` para as variáveis suportadas na web, funções serverless e builds nativos.
 
 Use `bun run dev` para abrir o player localmente ou `bun run build` para gerar o site de produção.
 
 ## Desenvolvimento
+
+[Mapa da arquitetura](docs/arquitetura.md) · [Direção visual](docs/design.md) · [Entregas e pendências](docs/estado.md)
 
 Instale Bun 1.4.3 e rode `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint` e `bun test`. O pacote `packages/core` define modelos do catálogo e regras do SponsorBlock compartilhados entre web e clientes nativos.
 
