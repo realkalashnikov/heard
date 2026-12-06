@@ -41,7 +41,7 @@ function compareSemver(a: string, b: string): number {
 
 async function fetchWebBuildSignature(): Promise<string | null> {
 	try {
-		const res = await fetch(`./index.html?t=${Date.now()}`, {
+		const res = await fetch(`${import.meta.env.BASE_URL}index.html?t=${Date.now()}`, {
 			cache: "no-store",
 		});
 		if (!res.ok) return null;

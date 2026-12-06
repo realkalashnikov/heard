@@ -15,6 +15,7 @@ import {
 	X,
 } from "./icons";
 import { useEffect, useRef } from "react";
+import type { MainPage, Page } from "./routes";
 
 const listen = [
 	{ id: "home", name: "Início", icon: House },
@@ -33,26 +34,20 @@ const integrations = [
 	{ id: "discord", name: "Discord", icon: Conversation },
 	{ id: "spotify", name: "Spotify", icon: Playlist },
 ] as const;
-type IntegrationPage = (typeof integrations)[number]["id"];
 type Destination =
 	| (typeof listen | typeof playback | typeof integrations)[number]
 	| typeof transitions
 	| typeof settings;
-export type Page = Destination["id"] | "detail" | "playlist" | "playing";
-
-export function integrationFromHash(hash: string): IntegrationPage | undefined {
-	if (hash.startsWith("#lastfm=")) return "lastfm";
-	if (/^#jam=[A-Za-z0-9]{4,12}$/i.test(hash)) return "jam";
-}
-
 export function Navigation({
 	page,
 	go,
+	href,
 	collapsed,
 	onCollapse,
 }: {
 	page: Page;
-	go: (page: Page) => void;
+	go: (page: MainPage) => void;
+	href: (page: MainPage) => string;
 	collapsed: boolean;
 	onCollapse: () => void;
 }) {
@@ -69,20 +64,22 @@ export function Navigation({
 	function link({ id, name, icon: Icon }: Destination) {
 		const active = id === page || (id === "library" && page === "playlist");
 		return (
-			<button
-				type="button"
+			<a
 				key={id}
+				href={href(id)}
 				aria-current={active ? "page" : undefined}
 				aria-label={name}
 				title={name}
-				onClick={() => {
+				onClick={(event) => {
+					if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+					event.preventDefault();
 					more.current?.close();
 					go(id);
 				}}
 			>
 				<Icon weight={active ? "fill" : "regular"} />
 				<span>{name}</span>
-			</button>
+			</a>
 		);
 	}
 

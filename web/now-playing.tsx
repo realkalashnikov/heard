@@ -11,14 +11,15 @@ import {
 	Heart,
 	UsersThree,
 } from "./icons";
-import { type CSSProperties, type ReactNode, useEffect } from "react";
+import { type ComponentProps, type CSSProperties, useRef } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import type { LyricPrefs } from "../packages/core/src/lyrics";
 import { type ArtworkTheme, StageBackdrop } from "./artwork";
 import { openExternalUrl } from "./external";
 import { Lyrics } from "./lyrics";
 import { Art } from "./music";
-import type { Page } from "./navigation";
+import type { MainPage } from "./routes";
+import { StageChrome } from "./stage-chrome";
 import type { Transition } from "./transition";
 import { TransportGlyph } from "./transport-glyph";
 
@@ -27,11 +28,10 @@ type NowPlayingProps = {
 	mesh: boolean;
 	stageTheme?: ArtworkTheme;
 	glow: string;
-	windowControls: ReactNode;
+	chrome: ComponentProps<typeof StageChrome>;
 	nowLyrics: boolean;
 	onToggleLyrics: () => void;
-	onBack: () => void;
-	onNavigate: (page: Page) => void;
+	onNavigate: (page: MainPage) => void;
 	saved: boolean;
 	onToggleSave: (entry: Entry) => void;
 	onAddToQueue: (entry: Entry) => void;
@@ -59,9 +59,7 @@ type NowPlayingProps = {
 	onToggleMute: () => void;
 	onChangeVolume: (vol: number) => void;
 	lyricPrefs: LyricPrefs;
-	karaokeOpen: boolean;
 	vocalLevel: number;
-	onSetKaraokeOpen: (open: boolean) => void;
 	onSetVocalLevel: (level: number) => void;
 };
 
@@ -70,10 +68,9 @@ export function NowPlaying({
 	mesh,
 	stageTheme,
 	glow,
-	windowControls,
+	chrome,
 	nowLyrics,
 	onToggleLyrics,
-	onBack,
 	onNavigate,
 	saved,
 	onToggleSave,
@@ -102,23 +99,12 @@ export function NowPlaying({
 	onToggleMute,
 	onChangeVolume,
 	lyricPrefs,
-	karaokeOpen,
 	vocalLevel,
-	onSetKaraokeOpen,
 	onSetVocalLevel,
 }: NowPlayingProps) {
 	const RepeatIcon = repeat === "one" ? RepeatOnce : Repeat;
-
-	useEffect(() => {
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key !== "Escape") return;
-			const tag = (e.target as HTMLElement | null)?.tagName;
-			if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-			onBack();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [onBack]);
+	const vocalsReduced = vocalLevel < 1;
+	const vocalButton = useRef<HTMLButtonElement>(null);
 
 	return (
 		<section
@@ -128,19 +114,7 @@ export function NowPlaying({
 		>
 			<StageBackdrop active={mesh} theme={stageTheme} />
 
-			<header className="now-chrome">
-				<button
-					type="button"
-					className="now-ghost-btn"
-					aria-label="Voltar"
-					title="Voltar (Esc)"
-					onClick={onBack}
-				>
-					<span className="sheet-handle" aria-hidden="true" />
-				</button>
-
-				<div className="topbar-actions">{windowControls}</div>
-			</header>
+			<StageChrome {...chrome} />
 
 			<div className={`now-grid ${nowLyrics ? "with-lyrics" : ""}`}>
 				<div className="now-player">
@@ -247,9 +221,9 @@ export function NowPlaying({
 							</button>
 							<button
 								type="button"
-							className="play-button now-play-button"
-							aria-label={playing ? "Pausar" : "Reproduzir"}
-							aria-busy={loadingAudio}
+								className="play-button now-play-button"
+								aria-label={playing || loadingAudio ? "Pausar" : "Reproduzir"}
+								aria-busy={loadingAudio}
 								disabled={!queueCount}
 								onClick={onTogglePlay}
 							>
@@ -323,7 +297,8 @@ export function NowPlaying({
 				{nowLyrics && (
 					<div className="now-lyrics-stage">
 						<div className="now-lyrics-col">
-							<div className="now-lyrics-panel">
+							{/* biome-ignore lint/a11y/noNoninteractiveTabindex: Plain verses require a keyboard-scrollable region. */}
+							<section className="now-lyrics-panel" data-lyrics-scroll aria-label="Letra em Tocando agora" tabIndex={0}>
 								<Lyrics
 									controls={controls}
 									playing={playing}
@@ -333,62 +308,7 @@ export function NowPlaying({
 									prefs={lyricPrefs}
 									onSeek={onSeek}
 								/>
-							</div>
-						</div>
-
-						<div
-							className={`karaoke-rail ${karaokeOpen || vocalLevel < 0.99 ? "is-open" : ""}`}
-						>
-							<div
-								className="karaoke-capsule"
-								style={
-									{
-										"--vocal": `${Math.round(vocalLevel * 100)}%`,
-									} as CSSProperties
-								}
-							>
-								{karaokeOpen ? (
-									<>
-										<span className="karaoke-fill" aria-hidden="true" />
-										<button
-											type="button"
-											className="karaoke-icon-btn"
-											aria-label="Desativar redução vocal"
-											aria-pressed={true}
-											onClick={() => {
-												onSetKaraokeOpen(false);
-												onSetVocalLevel(1);
-											}}
-										>
-											<TransportGlyph name="sing" />
-										</button>
-										<input
-											type="range"
-											className="karaoke-slider"
-											aria-label="Volume da voz (Karaokê)"
-											min="0"
-											max="100"
-											value={Math.round(vocalLevel * 100)}
-											onChange={(e) =>
-												onSetVocalLevel(Number(e.target.value) / 100)
-											}
-										/>
-									</>
-								) : (
-									<button
-										type="button"
-										className="karaoke-capsule-trigger"
-										aria-label="Modo Karaokê (reduzir voz)"
-										aria-pressed={false}
-										onClick={() => {
-											onSetKaraokeOpen(true);
-											if (vocalLevel >= 0.99) onSetVocalLevel(0.18);
-										}}
-									>
-										<TransportGlyph name="sing" />
-									</button>
-								)}
-							</div>
+							</section>
 						</div>
 					</div>
 				)}
@@ -404,6 +324,25 @@ export function NowPlaying({
 					<UsersThree weight={hasJamRoom ? "fill" : "regular"} />
 				</button>
 				<div className="now-footer-end">
+					<div className="now-vocals">
+						<button ref={vocalButton} type="button" className={`now-dock-btn ${vocalsReduced ? "is-active" : ""}`}
+							aria-label="Redução vocal" aria-pressed={vocalsReduced} disabled={!track}
+							title={vocalsReduced ? "Restaurar vocais" : "Reduzir vocais"}
+							onClick={() => onSetVocalLevel(vocalsReduced ? 1 : 0.18)}>
+							<TransportGlyph name="sing" />
+						</button>
+						{track && vocalsReduced && (
+							<div className="karaoke-capsule" style={{ "--vocal": `${Math.round(vocalLevel * 100)}%` } as CSSProperties}>
+								<span className="karaoke-fill" aria-hidden="true" />
+								<input type="range" className="karaoke-slider" aria-label="Volume da voz (Karaokê)"
+									min="0" max="100" value={Math.round(vocalLevel * 100)} onChange={(event) => {
+										const level = Number(event.target.value) / 100;
+										if (level === 1) vocalButton.current?.focus();
+										onSetVocalLevel(level);
+									}} />
+							</div>
+						)}
+					</div>
 					<button
 						type="button"
 						className={`now-dock-btn ${nowLyrics ? "is-active" : ""}`}

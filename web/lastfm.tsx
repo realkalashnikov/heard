@@ -55,7 +55,7 @@ export function useLastfm(
 		function completeAuthorization() {
 			if (!location.hash.startsWith("#lastfm=")) return;
 			const ticket = location.hash.slice(8);
-			history.replaceState(null, "", location.pathname + location.search);
+			history.replaceState(history.state, "", location.pathname + location.search);
 			const nonce = sessionStorage.getItem("heard:lastfm-grant");
 			sessionStorage.removeItem("heard:lastfm-grant");
 			if (!nonce || ticket === "cancel") {

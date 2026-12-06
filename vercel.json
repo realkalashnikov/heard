@@ -5,5 +5,9 @@
   "functions": {
     "api/music.ts": { "maxDuration": 30 },
     "api/stream.ts": { "maxDuration": 30 }
-  }
+  },
+  "rewrites": [
+    { "source": "/:page(buscar|biblioteca|fila|letras|tocando|studio|ajustes)", "destination": "/index.html" },
+    { "source": "/:page(album|artista|playlist|integracoes)/:id", "destination": "/index.html" }
+  ]
 }

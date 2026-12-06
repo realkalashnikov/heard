@@ -7,7 +7,7 @@
 		"frontendDist": "../dist",
 		"devUrl": "http://127.0.0.1:4191",
 		"beforeDevCommand": "bun run dev --host 127.0.0.1 --port 4191 --strictPort",
-		"beforeBuildCommand": "bun run build"
+		"beforeBuildCommand": "bun run build --base=./"
 	},
 	"app": {
 		"windows": [

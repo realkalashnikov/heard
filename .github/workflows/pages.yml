@@ -16,7 +16,7 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck && bun run lint && bun test && bun run build
+      - run: bun run typecheck && bun run lint && bun test && bun run build --base=/heard/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

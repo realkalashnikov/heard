@@ -1,13 +1,14 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
+	useCallback,
 	useEffect,
 	useMemo,
 	useRef,
 	useState,
 	type CSSProperties,
 } from "react";
-import { Minus, Square, X } from "./icons";
-import type { Entry, Kind } from "../packages/core/src/catalog";
+import { Minus, Playlist, Square, X } from "./icons";
+import { clock, type Entry } from "../packages/core/src/catalog";
 import {
 	DEFAULT_LYRIC_PREFS,
 	type LyricPrefs,
@@ -30,13 +31,15 @@ import {
 	remember,
 	writePlaylist,
 } from "./library";
-import { LibraryView, PageHeading, PlaybackEmpty } from "./browse";
+import { EmptyState, LibraryView, PageHeading } from "./browse";
 import { IntegrationsView } from "./integrations";
 import { CollectionView, HomeView, PlaylistView, SearchView } from "./listen-pages";
-import { integrationFromHash, Navigation, type Page } from "./navigation";
+import { LyricsPage } from "./lyrics-page";
+import { Navigation } from "./navigation";
 import { NowPlaying } from "./now-playing";
 import { PlayerBar } from "./player-bar";
 import { QueueView } from "./queue-view";
+import { type MainPage, type Route, routeHref, useRoute } from "./routes";
 import { onProfileSync, pullLocalProfile } from "./sync";
 import {
 	automixStats,
@@ -63,18 +66,20 @@ const desktopWindow = isTauri() && !/Android|iPhone|iPad|iPod/i.test(navigator.u
 const windowsBackdrop = desktopWindow && /Windows/i.test(navigator.userAgent);
 
 export function Studio() {
-	const [page, setPage] = useState<Page>(() => integrationFromHash(location.hash) ?? "home");
-	const [beforePlaying, setBeforePlaying] = useState<Page>("home");
-	const [detail, setDetail] = useState<Entry>();
-	const [beforeDetail, setBeforeDetail] = useState<Page>("home");
-	const [text, setText] = useState("");
-	const [query, setQuery] = useState("");
-	const [kind, setKind] = useState<Kind>("song");
+	const { route, navigate, back } = useRoute();
+	const { page } = route;
+	const isStage = page === "playing" || page === "lyrics";
+	const closeStage = useCallback(() => back({ page: "home" }), [back]);
+	const text = route.page === "search" ? route.query : "";
+	const query = text.trim();
+	const kind = route.page === "search" ? route.kind : "song";
+	const [lastSearch, setLastSearch] = useState<Extract<Route, { page: "search" }>>({ page: "search", query: text, kind });
+	const [detailHint, setDetailHint] = useState<Entry>();
 	const [searchHistory, setSearchHistory] = useState(() => readPreference<string[]>("search-history", []));
 	const [locals, setLocals] = useState<Entry[]>([]);
 	const [playlists, setPlaylists] = useState<ImportedPlaylist[]>([]);
-	const [playlistId, setPlaylistId] = useState("");
-	const [showLocal, setShowLocal] = useState(false);
+	const [showLocal, setShowLocal] = useState(route.page === "library" && route.local);
+	const [playlistState, setPlaylistState] = useState<"loading" | "ready" | "error">("loading");
 	const [recentPlays, setRecentPlays] = useState<PlayRecord[]>(() =>
 		readRecentPlays(),
 	);
@@ -89,8 +94,10 @@ export function Studio() {
 		...DEFAULT_LYRIC_PREFS,
 		...readPreference<Partial<LyricPrefs>>("lyrics-prefs", {}),
 	}));
-	const [vocalLevel, setVocalLevel] = useState(1);
-	const [karaokeOpen, setKaraokeOpen] = useState(false);
+	const [vocalLevel, setVocalLevel] = useState(() => {
+		const level = readPreference("vocals", 1);
+		return Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 1;
+	});
 	const [syncAvailable, setSyncAvailable] = useState<boolean | null>(null);
 	const autoSeedRef = useRef("");
 
@@ -100,6 +107,11 @@ export function Studio() {
 			remember("lyrics-prefs", next);
 			return next;
 		});
+	}
+	function changeVocals(level: number) {
+		player.controls.current?.vocals(level);
+		setVocalLevel(level);
+		remember("vocals", level);
 	}
 	const [skipPromotions, setSkipPromotions] = useState(() =>
 		readPreference("sponsorblock", true),
@@ -154,19 +166,19 @@ export function Studio() {
 		readPreference("transition", "automix"),
 	);
 	const track = player.current?.track;
-	const stageTheme = useArtworkTheme(track?.cover);
+	const currentTrack = locals.find((entry) => entry.id === track?.id) ?? track;
+	const stageTheme = useArtworkTheme(currentTrack?.cover);
 	const glow = stageTheme?.glow;
-	// Read the hash before the service handles and clears its callback payload.
-	useEffect(() => {
-		function openCallbackPage() {
-			const next = integrationFromHash(location.hash);
-			if (!next) return;
-			setPage(next);
-			window.scrollTo({ top: 0 });
-		}
-		window.addEventListener("hashchange", openCallbackPage);
-		return () => window.removeEventListener("hashchange", openCallbackPage);
-	}, []);
+	const collection = useCatalog(route.page === "detail"
+		? new URLSearchParams({ id: route.id, kind: route.kind }).toString() : null);
+	const detail = route.page === "detail" ? collection.collection
+		?? (detailHint?.id === route.id && detailHint.kind === route.kind ? detailHint : undefined)
+		?? {
+			id: route.id, kind: route.kind, artist: collection.entries[0]?.artist ?? "", source: "youtube" as const, seconds: 0,
+			title: route.kind === "artist" ? collection.entries[0]?.artist || "Artista" : collection.entries[0]?.album || "Álbum",
+			cover: route.kind === "album" ? collection.entries[0]?.cover : undefined,
+			playlistId: route.kind === "album" && route.id.startsWith("VL") ? route.id : undefined,
+		} : undefined;
 	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const discord = useDiscord(player.current?.key, track, player.state, {
 		page: page === "playlist" ? "library" : page === "playing" && nowLyrics ? "lyrics" : page,
@@ -201,9 +213,9 @@ export function Studio() {
 						remotePos,
 				);
 				if (drift > 2.2) player.controls.current?.seek(remotePos);
-				if (remotePlaying && player.state.status === "paused") {
+				if (remotePlaying && player.state.status === "paused" && !player.state.needsGesture) {
 					player.controls.current?.resume();
-				} else if (!remotePlaying && player.state.status === "playing") {
+				} else if (!remotePlaying && (player.state.status === "playing" || player.state.status === "loading" || player.state.needsGesture)) {
 					player.controls.current?.pause();
 				}
 			}
@@ -281,21 +293,17 @@ export function Studio() {
 			? `next=${encodeURIComponent(homeSeed.id)}`
 			: null,
 	);
-	const home = useCatalog("home");
+	const home = useCatalog(page === "home" || page === "mix" ? "home" : null);
 	const results = useCatalog(
 		query ? new URLSearchParams({ q: query, kind }).toString() : null,
-	);
-	const collection = useCatalog(
-		detail
-			? new URLSearchParams({ id: detail.id, kind: detail.kind }).toString()
-			: null,
+		450,
 	);
 	const savedEntries = useMemo(() => {
 		const localById = new Map(locals.map((entry) => [entry.id, entry]));
 		return saved.map((entry) => localById.get(entry.id) ?? entry);
 	}, [locals, saved]);
 	const savedIds = new Set(saved.map((x) => x.id));
-	const playlist = playlists.find(({ id }) => id === playlistId);
+	const playlist = route.page === "playlist" ? playlists.find(({ id }) => id === route.id) : undefined;
 	const effectiveVolume = muted ? 0 : volume;
 	const duration = player.state.duration || track?.seconds || 0;
 	const canPrev =
@@ -313,13 +321,19 @@ export function Studio() {
 		void localLibrary()
 			.then(setLocals)
 			.catch(() => setNotice("Armazenamento local indisponível."));
-		void importedPlaylists().then(setPlaylists).catch(() => setNotice("Não foi possível ler as playlists neste dispositivo."));
+		void importedPlaylists().then((items) => {
+			setPlaylists(items);
+			setPlaylistState("ready");
+		}).catch(() => {
+			setPlaylistState("error");
+			setNotice("Não foi possível ler as playlists neste dispositivo.");
+		});
 	}, []);
 
 	useEffect(() => {
-		const timer = setTimeout(() => setQuery(text.trim()), 450);
-		return () => clearTimeout(timer);
-	}, [text]);
+		if (route.page === "search") setLastSearch(route);
+		if (route.page === "library") setShowLocal(route.local);
+	}, [route]);
 
 	useEffect(() => {
 		document.documentElement.dataset.theme = theme;
@@ -407,26 +421,20 @@ export function Studio() {
 		track,
 	]);
 
-	function go(next: Page) {
-		if (next === "lyrics" && track) {
-			if (page !== "playing") setBeforePlaying(page);
-			setNowLyrics(true);
-			remember("now-lyrics", true);
-			setPage("playing");
-			window.scrollTo({ top: 0 });
-			return;
-		}
-		if (next === "playing" && page !== "playing") {
-			setBeforePlaying(page);
-		}
-		setPage(next);
-		window.scrollTo({ top: 0 });
+	function destination(next: MainPage): Route {
+		if (next === "search") return lastSearch;
+		if (next === "library") return { page: "library", local: showLocal };
+		if (next === "settings") return route.page === "settings" ? route : { page: "settings", tab: "general" };
+		return { page: next };
+	}
+
+	function go(next: MainPage) {
+		navigate(destination(next));
 		if (next === "search") requestAnimationFrame(() => search.current?.focus());
 	}
 
 	function openPlaylist(item: ImportedPlaylist) {
-		setPlaylistId(item.id);
-		go("playlist");
+		navigate({ page: "playlist", id: item.id });
 	}
 
 	function addAll(entries: Entry[]) {
@@ -439,20 +447,18 @@ export function Studio() {
 			player.append(entry, true);
 			return;
 		}
-		setBeforeDetail(page === "detail" || page === "playing" ? "home" : page);
-		setDetail(entry);
-		go("detail");
+		setDetailHint(entry);
+		navigate({ page: "detail", kind: entry.kind, id: entry.id });
 	}
 
 	function exploreTerm(term: string) {
-		setText(term);
-		submitSearch(term);
-		setKind("song");
-		go("search");
+		submitSearch(term, "song");
+		requestAnimationFrame(() => search.current?.focus());
 	}
 
-	function submitSearch(term: string) {
-		setQuery(term);
+	function submitSearch(value: string, resultKind = kind) {
+		const term = value.trim().slice(0, 180);
+		navigate({ page: "search", query: term, kind: resultKind }, { scroll: page !== "search" });
 		if (!term || searchHistory[0] === term) return;
 		const comparable = term.toLocaleLowerCase("pt-BR");
 		const next = [term, ...searchHistory.filter((item) => item.toLocaleLowerCase("pt-BR") !== comparable)].slice(0, 8);
@@ -512,8 +518,7 @@ export function Studio() {
 		}
 		setNotice(`${ok} de ${files.length} arquivo(s) importado(s).`);
 		if (page !== "mix") {
-			setShowLocal(true);
-			go("library");
+			navigate({ page: "library", local: true });
 		}
 	}
 
@@ -615,10 +620,11 @@ export function Studio() {
 			</button>
 		</div>
 	) : null;
+	const chrome = { windowControls, onBack: closeStage };
 
 	return (
 		<div
-			className={`studio ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${page === "playing" ? "is-playing" : ""}`}
+			className={`studio ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${isStage ? "is-stage" : ""}`}
 			data-has-track={Boolean(track)}
 			style={
 				stageTheme
@@ -633,7 +639,7 @@ export function Studio() {
 					: undefined
 			}
 		>
-			{page !== "playing" && (
+			{!isStage && (
 				<div className="app-ambient" aria-hidden="true">
 					{(stageTheme?.blurThumb || stageTheme?.thumb) && (
 						<img
@@ -651,10 +657,11 @@ export function Studio() {
 				</div>
 			)}
 
-			{page !== "playing" && (
+			{!isStage && (
 				<Navigation
 					page={page}
 					go={go}
+					href={(next) => routeHref(destination(next))}
 					collapsed={sidebarCollapsed}
 					onCollapse={() => {
 						setSidebarCollapsed(!sidebarCollapsed);
@@ -664,40 +671,56 @@ export function Studio() {
 			)}
 
 			<div className="center">
-				{page !== "playing" && windowControls && <div className="window-bar">{windowControls}</div>}
+				{!isStage && windowControls && <div className="window-bar">{windowControls}</div>}
 
-				<main data-page={page} className={`content ${page === "playing" ? "content-playing" : ""}`}>
+				<main data-page={page} className={`content ${isStage ? "content-stage" : ""}`}>
 					{page === "home" && (
 						<HomeView home={home} recommendations={forYou} seed={homeSeed} canVary={tasteSeeds.length > 1}
 							recent={recentPlays} saved={savedEntries} onOpen={open} onExplore={exploreTerm}
-							onVary={() => setTasteIndex((index) => index + 1)} onLibrary={() => { setShowLocal(false); go("library"); }} />
+							onVary={() => setTasteIndex((index) => index + 1)} onLibrary={() => navigate({ page: "library", local: false })} />
 					)}
 
 					{page === "search" && (
 						<SearchView field={search} text={text} query={query} kind={kind} results={results} recent={searchHistory} actions={actions}
-							onText={setText} onKind={setKind} onSubmit={submitSearch} onExplore={exploreTerm}
+							onText={(query) => navigate({ page: "search", query, kind }, { replace: true, scroll: false })}
+							onKind={(kind) => navigate({ page: "search", query: text, kind }, { scroll: false })}
+							onSubmit={submitSearch} onExplore={exploreTerm}
 							onClearRecent={() => { setSearchHistory([]); remember("search-history", []); }} />
 					)}
 
-					{page === "detail" && detail && (
-						<CollectionView entry={detail} collection={collection} actions={actions} onBack={() => go(beforeDetail)}
+					{detail && (
+						<CollectionView entry={detail} collection={collection} actions={actions} onBack={() => back({ page: "home" })}
 							onPlay={player.replaceQueue} onAddAll={addAll} />
 					)}
 
-					{page === "library" && (
-						<LibraryView saved={savedEntries} locals={locals} playlists={playlists} local={showLocal} setLocal={setShowLocal} actions={actions}
+					{route.page === "library" && (
+						<LibraryView saved={savedEntries} locals={locals} playlists={playlists} local={route.local} actions={actions}
+							setLocal={(local) => navigate({ page: "library", local }, { scroll: false })}
 							onImport={() => fileInput.current?.click()} onSearch={() => go("search")} onImportPlaylist={() => go("spotify")} onOpenPlaylist={openPlaylist} />
 					)}
 
-					{page === "playlist" && playlist && (
+					{page === "playlist" && (playlist ? (
 						<PlaylistView key={playlist.id} playlist={playlist} actions={actions} onBack={() => go("library")} onPlay={player.replaceQueue} onAddAll={addAll}
 							onRemove={async (id) => {
 								await writePlaylist(id);
 								setPlaylists((previous) => previous.filter((item) => item.id !== id));
-								go("library");
+								if (location.pathname + location.search === routeHref({ page: "playlist", id })) {
+									navigate(destination("library"), { replace: true });
+								}
 								setNotice("Playlist removida.");
 							}} />
-					)}
+					) : (
+						<>
+							<PageHeading title="Playlist" />
+							{playlistState === "loading" ? <output className="notice">Carregando playlist…</output> : (
+								<EmptyState icon={Playlist} title="Playlist indisponível" description={playlistState === "error"
+									? "Não foi possível abrir a biblioteca neste dispositivo."
+									: "Esta playlist precisa estar salva na Biblioteca deste dispositivo."}>
+									<button type="button" className="pill" onClick={() => go("library")}>Abrir Biblioteca</button>
+								</EmptyState>
+							)}
+						</>
+					))}
 
 					{page === "queue" && (
 						<QueueView queue={player.queue} index={player.index}
@@ -705,10 +728,9 @@ export function Studio() {
 					)}
 
 					{page === "lyrics" && (
-						<>
-							<PageHeading title="Letras" />
-							<PlaybackEmpty lyrics onSearch={() => go("search")} />
-						</>
+						<LyricsPage track={currentTrack} chrome={chrome} mesh={mesh} theme={stageTheme}
+							position={player.state.position} controls={player.controls} playing={playing} prefs={lyricPrefs}
+							onSeek={(seconds) => player.controls.current?.seek(seconds)} onSearch={() => go("search")} onSettings={() => navigate({ page: "settings", tab: "lyrics" })} />
 					)}
 
 					{page === "mix" && (
@@ -731,7 +753,7 @@ export function Studio() {
 							jam={jam}
 							lastfm={lastfm}
 							discord={discord}
-							track={track}
+							track={currentTrack}
 							onExplore={exploreTerm}
 							onOpenPlaylist={openPlaylist}
 							onSavePlaylist={async (item) => {
@@ -740,8 +762,7 @@ export function Studio() {
 							}}
 							onKaraoke={() => {
 								setNowLyrics(true);
-								setKaraokeOpen(true);
-								if (vocalLevel >= 0.99) setVocalLevel(0.18);
+								if (vocalLevel === 1) changeVocals(0.18);
 								go("playing");
 							}}
 							onNotice={setNotice}
@@ -750,20 +771,17 @@ export function Studio() {
 
 					{page === "playing" && (
 						<NowPlaying
-							track={track}
+							track={currentTrack}
 							mesh={mesh}
 							stageTheme={stageTheme}
 							glow={glow ?? "#ab214c"}
-							windowControls={windowControls}
+							chrome={chrome}
 							nowLyrics={nowLyrics}
 							onToggleLyrics={() => {
 								const next = !nowLyrics;
 								setNowLyrics(next);
 								remember("now-lyrics", next);
 							}}
-							onBack={() =>
-								go(beforePlaying === "playing" ? "home" : beforePlaying)
-							}
 							onNavigate={go}
 							saved={Boolean(track && savedIds.has(track.id))}
 							onToggleSave={save}
@@ -796,15 +814,15 @@ export function Studio() {
 							onToggleMute={toggleMute}
 							onChangeVolume={updateVolume}
 							lyricPrefs={lyricPrefs}
-							karaokeOpen={karaokeOpen}
 							vocalLevel={vocalLevel}
-							onSetKaraokeOpen={setKaraokeOpen}
-							onSetVocalLevel={setVocalLevel}
+							onSetVocalLevel={changeVocals}
 						/>
 					)}
 
-					{page === "settings" && (
+					{route.page === "settings" && (
 						<SettingsView
+							tab={route.tab}
+							onTab={(tab) => navigate({ page: "settings", tab }, { scroll: false })}
 							appearance={{
 								theme, onTheme: setTheme, backdrop, onBackdrop: setBackdrop,
 								mesh, showBackdrop: windowsBackdrop,
@@ -863,9 +881,9 @@ export function Studio() {
 				/>
 			)}
 
-			{page !== "playing" && track && (
+			{!isStage && currentTrack && (
 				<PlayerBar
-					track={track}
+					track={currentTrack}
 					page={page}
 					playing={playing}
 					loadingAudio={loadingAudio}
@@ -877,11 +895,7 @@ export function Studio() {
 					muted={muted}
 					effectiveVolume={effectiveVolume}
 					onOpenStage={() => go("playing")}
-					onOpenLyrics={() => {
-						setNowLyrics(true);
-						remember("now-lyrics", true);
-						go("playing");
-					}}
+					onOpenLyrics={() => go("lyrics")}
 					onOpenQueue={() => go("queue")}
 					onStep={player.step}
 					onTogglePlay={player.toggle}
@@ -891,7 +905,12 @@ export function Studio() {
 				/>
 			)}
 
-			{toastText && (
+			{player.state.needsGesture && !activeError ? (
+				<div className="toast resume-toast">
+					<output>A reprodução está pronta para continuar.</output>
+					<button type="button" className="pill accent" onClick={player.toggle}>Continuar de {clock(player.state.position)}</button>
+				</div>
+			) : toastText && (
 				<output className="toast" aria-live="polite">
 					<span>{toastText}</span>
 					{!notice && activeError && track?.source === "youtube" && (

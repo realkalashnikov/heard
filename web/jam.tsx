@@ -220,7 +220,7 @@ export function useJam(opts: {
 		function acceptInvite() {
 			const code = location.hash.match(/^#jam=([A-Za-z0-9]{4,12})$/i)?.[1];
 			if (!code) return;
-			history.replaceState(null, "", location.pathname + location.search);
+			history.replaceState(history.state, "", location.pathname + location.search);
 			if (!room) void joinRoom(code);
 			else if (room.code !== code.toUpperCase()) setError(`Saia desta sala antes de entrar na sala ${code.toUpperCase()}.`);
 		}

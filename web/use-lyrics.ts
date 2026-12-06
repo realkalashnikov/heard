@@ -42,7 +42,7 @@ export function useLyrics({
 	const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
 	const [message, setMessage] = useState("");
 	const [liveIndex, setLiveIndex] = useState(-1);
-	const activeLine = useRef<HTMLButtonElement>(null);
+	const activeLine = useRef<HTMLElement>(null);
 
 	const reqLang = prefs.translation ? prefs.translationLang : "";
 	const reqLang2 = prefs.translation ? prefs.secondaryTranslation : "";
@@ -92,7 +92,7 @@ export function useLyrics({
 		const filtered = prefs.backingVocals
 			? raw
 			: raw.filter((l) => !(l.backing ?? isBackingVocalLine(l.text)));
-		const timed = prefs.reducedMotion
+		const timed = prefs.reducedMotion || !filtered.some((line) => line.time > 0)
 			? filtered
 			: synthesizeWordTiming(filtered);
 
@@ -171,7 +171,7 @@ export function useLyrics({
 	useEffect(() => {
 		if (current < 0) return;
 		const el = activeLine.current;
-		const panel = el?.closest(".now-lyrics-panel");
+		const panel = el?.closest("[data-lyrics-scroll]");
 		const behavior =
 			prefs.reducedMotion ||
 			matchMedia("(prefers-reduced-motion: reduce)").matches

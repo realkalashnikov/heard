@@ -7,7 +7,7 @@ import {
 import type { CSSProperties } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import { Art } from "./music";
-import type { Page } from "./navigation";
+import type { Page } from "./routes";
 import { TransportGlyph } from "./transport-glyph";
 
 type PlayerBarProps = {
@@ -84,7 +84,7 @@ export function PlayerBar({
 					<button
 						type="button"
 						className="play-button"
-						aria-label={playing ? "Pausar" : "Reproduzir"}
+						aria-label={playing || loadingAudio ? "Pausar" : "Reproduzir"}
 						aria-busy={loadingAudio}
 						disabled={!queueCount}
 						onClick={onTogglePlay}
@@ -131,7 +131,8 @@ export function PlayerBar({
 				<button
 					type="button"
 					className="icon lyrics-shortcut"
-					aria-label="Abrir letras em tela cheia"
+					aria-label="Abrir Letras"
+					aria-current={page === "lyrics" ? "page" : undefined}
 					onClick={onOpenLyrics}
 				>
 					<TransportGlyph name="lyrics" />

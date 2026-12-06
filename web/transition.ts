@@ -37,7 +37,7 @@ export type MixTweaks = {
 
 export type PreparedDeck = {
 	audio: HTMLAudioElement;
-	warmFx(): boolean;
+	warmFx(allowSuspended?: boolean): boolean;
 	sharedTime(): number | null;
 	isQuiet(): boolean;
 	setGain(level: number): void;
@@ -79,6 +79,7 @@ type PitchAudio = HTMLAudioElement & {
 
 let sharedCtx: AudioContext | null = null;
 let sharedReverb: AudioBuffer | null = null;
+let resuming: { context: AudioContext; activated: boolean; ready: Promise<void> } | null = null;
 
 function getSharedContext(): AudioContext | null {
 	if (typeof AudioContext === "undefined") return null;
@@ -86,8 +87,15 @@ function getSharedContext(): AudioContext | null {
 		sharedCtx = new AudioContext();
 		sharedReverb = null;
 	}
-	if (sharedCtx.state === "suspended") {
-		void sharedCtx.resume().catch(() => {});
+	const activated = navigator.userActivation?.isActive ?? false;
+	if (sharedCtx.state === "suspended" && (resuming?.context !== sharedCtx || (activated && !resuming.activated))) {
+		const context = sharedCtx;
+		const ready = context.resume().catch(() => {});
+		const attempt = { context, activated, ready };
+		resuming = attempt;
+		void ready.then(() => {
+			if (resuming === attempt) resuming = null;
+		});
 	}
 	return sharedCtx;
 }
@@ -313,14 +321,16 @@ export function prepare(track: Entry): PreparedDeck {
 		rateRaf = requestAnimationFrame(tick);
 	}
 
-	function ensureFx(): FxGraph | null {
+	function ensureFx(allowSuspended = true): FxGraph | null {
 		if (disposed) return null;
 		if (fx) {
-			if (fx.ctx.state === "suspended") void fx.ctx.resume().catch(() => {});
+			if (fx.ctx.state === "suspended") getSharedContext();
 			return fx;
 		}
 		const ctx = getSharedContext();
 		if (!ctx) return null;
+		// A browser may allow the media element to play while Web Audio is still suspended.
+		if (!allowSuspended && ctx.state !== "running") return null;
 		try {
 			const source = ctx.createMediaElementSource(audio);
 
@@ -527,6 +537,7 @@ export function prepare(track: Entry): PreparedDeck {
 	let processedLevel = 1;
 	const referenceSamples = new Float32Array(1024);
 	const processedSamples = new Float32Array(1024);
+	let vocalResume: Promise<void> | undefined;
 	function updateMonitor() {
 		if (!fx) return;
 		const now = fx.ctx.currentTime;
@@ -543,11 +554,11 @@ export function prepare(track: Entry): PreparedDeck {
 
 	return {
 		audio,
-		warmFx() {
-			return Boolean(ensureFx());
+		warmFx(allowSuspended) {
+			return Boolean(ensureFx(allowSuspended));
 		},
 		sharedTime() {
-			const graph = ensureFx();
+			const graph = ensureFx(false);
 			return graph?.ctx.state === "running" ? graph.ctx.currentTime : null;
 		},
 		isQuiet() {
@@ -597,13 +608,18 @@ export function prepare(track: Entry): PreparedDeck {
 		setVocalLevel(level: number) {
 			const clamped = Math.max(0, Math.min(1, level));
 			currentVocal = clamped;
-			if (clamped < 0.99 && !fx) {
-				ensureFx();
-			}
-			if (fx) {
-				const now = fx.ctx.currentTime;
-				fx.dryGain.gain.setTargetAtTime(clamped, now, 0.025);
-				fx.karaokeGain.gain.setTargetAtTime(1 - clamped, now, 0.025);
+			const graph = clamped < 1 ? ensureFx(false) : fx;
+			if (graph) {
+				const now = graph.ctx.currentTime;
+				graph.dryGain.gain.setTargetAtTime(clamped, now, 0.025);
+				graph.karaokeGain.gain.setTargetAtTime(1 - clamped, now, 0.025);
+			} else if (clamped < 1 && resuming && vocalResume !== resuming.ready) {
+				const { context, ready } = resuming;
+				vocalResume = ready;
+				// Attach after resume; connecting a playing element to a suspended graph silences it.
+				void ready.then(() => {
+					if (!fx && currentVocal < 1 && context.state === "running") ensureFx(false);
+				});
 			}
 		},
 		scheduleFade(direction, peakGain, durationSec, startTime) {

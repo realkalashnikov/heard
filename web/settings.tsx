@@ -8,6 +8,7 @@ import { PageHeading } from "./browse";
 import { openExternalUrl } from "./external";
 import { Faders } from "./icons";
 import { readPreference, remember } from "./library";
+import type { SettingsTab } from "./routes";
 import type { Transition } from "./transition";
 import { exportProfileCode, importProfileCode, pullLocalProfile } from "./sync";
 import { APP_VERSION, checkForUpdates, type UpdateStatus } from "./updater";
@@ -20,7 +21,6 @@ const tabs = [
 	{ id: "updates", label: "Atualizações" },
 ] as const;
 
-type Tab = (typeof tabs)[number]["id"];
 type Appearance = {
 	theme: string;
 	onTheme: (theme: string) => void;
@@ -89,7 +89,9 @@ export function useUpdatePreferences(onNotice: (message: string) => void) {
 	} };
 }
 
-export function SettingsView({ appearance, playback, automix, lyrics, onLyrics, updates, syncAvailable, onNotice }: {
+export function SettingsView({ tab, onTab, appearance, playback, automix, lyrics, onLyrics, updates, syncAvailable, onNotice }: {
+	tab: SettingsTab;
+	onTab: (tab: SettingsTab) => void;
 	appearance: Appearance;
 	playback: Playback;
 	automix: Automix;
@@ -99,12 +101,11 @@ export function SettingsView({ appearance, playback, automix, lyrics, onLyrics, 
 	syncAvailable: boolean | null;
 	onNotice: (message: string) => void;
 }) {
-	const [tab, setTab] = useState<Tab>("general");
 	return <div className="settings-page">
 		<PageHeading title="Ajustes" />
 		<fieldset className="segments settings-tabs">
 			<legend className="sr-only">Preferências</legend>
-			{tabs.map(({ id, label }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+			{tabs.map(({ id, label }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => onTab(id)}>{label}</button>)}
 		</fieldset>
 		{tab === "general" && <>
 			<AppearanceSettings {...appearance} />

@@ -78,8 +78,8 @@ export function SearchView({ field, text, query, kind, results, recent, actions,
 		<search>
 			<form className="catalog-search" onSubmit={(event) => { event.preventDefault(); onSubmit(text.trim()); }}>
 				<MagnifyingGlass />
-				<input ref={field} type="search" aria-label="Buscar no YouTube Music" placeholder="Músicas, artistas e álbuns" value={text} onChange={(event) => onText(event.target.value)} />
-				{text && <button type="button" className="search-clear" aria-label="Limpar busca" onClick={() => { onText(""); onSubmit(""); field.current?.focus(); }}><X /></button>}
+				<input ref={field} type="search" aria-label="Buscar no YouTube Music" placeholder="Músicas, artistas e álbuns" maxLength={180} value={text} onChange={(event) => onText(event.target.value)} />
+				{text && <button type="button" className="search-clear" aria-label="Limpar busca" onClick={() => { onText(""); field.current?.focus(); }}><X /></button>}
 			</form>
 		</search>
 		{query ? <>

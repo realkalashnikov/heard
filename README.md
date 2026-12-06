@@ -4,13 +4,15 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 
 [Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)
 
-| Início e player flutuante | Capa em tela cheia + Karaokê |
+| Início e player flutuante | Tocando agora · capa e redução vocal |
 | --- | --- |
 | ![Página inicial com barra de reprodução flutuante](docs/biblioteca.png) | ![Player em tela cheia com capa e controle Karaokê](docs/player-capa.png) |
 
-| Letras sincronizadas | Automix · Transition Studio |
+| Letras em tela cheia | Automix · Transition Studio |
 | --- | --- |
-| ![Letras sincronizadas com foco em tempo real](docs/player-letras.png) | ![Transition Studio com análise de BPM e formas de onda](docs/transition-studio.png) |
+| ![Palco de Letras com versos sincronizados e miniatura discreta no topo](docs/player-letras.png) | ![Transition Studio com análise de BPM e formas de onda](docs/transition-studio.png) |
+
+[Ver Letras em tela estreita](docs/letras-mobile.png). As capturas do palco e do controle vocal usam catálogo, capas e letras reais, com áudio de teste no Edge local.
 
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
@@ -19,7 +21,8 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 ## Destaques
 
 - **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.
-- **Letras sincronizadas + Karaokê**: prefere tempos por palavra, depois por linha e texto simples via YouTube, Musixmatch desktop, Deezer e LRCLIB — sem chave pessoal. Inclui tradução primária e secundária, romanização, modo foco e atenuador vocal Mid-Side em tempo real.
+- **Letras e Karaokê**: o palco de **Letras** dá espaço aos versos; letras sem sincronia ficam brancas e rolam manualmente. **Tocando agora** mantém a capa, os controles e letras opcionais. A redução vocal Mid-Side permanece entre faixas e recargas neste navegador ou app até você restaurar os vocais.
+- **Navegação e retomada**: cada tela tem um endereço próprio. O áudio segue ao navegar; recarregar mantém a faixa, sua ocorrência na fila, a posição e a intenção de tocar. Se o navegador pedir um gesto, use **Continuar de 1:23** (com o ponto salvo da sua faixa).
 - **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.
 - **Integrações**:
   - **[Spotify](docs/integracoes.md#spotify)**: importe playlists dos Dados da conta para a Biblioteca, preservando ordem e duplicatas.

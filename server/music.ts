@@ -38,19 +38,28 @@ function entry(row: MusicRow, kind: Kind, parent?: {title: string; artist: strin
     artistId: row.artists?.[0]?.channel_id ?? row.authors?.[0]?.channel_id, source: 'youtube' };
 }
 
-export async function musicQuery(kind: Kind, query: string, browse: boolean): Promise<Entry[]> {
+type Catalog = { entries: Entry[]; collection?: Entry; sections?: { title: string; entries: Entry[] }[] };
+
+function collectionEntry(id: string, kind: "album" | "artist", title?: string, artist = "", cover?: string): Entry | undefined {
+	return title ? { id, kind, title, artist, cover: upgradeCoverUrl(cover, 544), seconds: 0, source: "youtube",
+		playlistId: kind === "album" && id.startsWith("VL") ? id : undefined } : undefined;
+}
+
+export async function musicQuery(kind: Kind, query: string, browse: boolean): Promise<Catalog> {
   const yt = await getClient();
   let rows: MusicRow[] = [];
   let resultKind = kind;
   let parent: {title: string; artist: string} | undefined;
+  let collection: Entry | undefined;
   if (kind === 'album' && !browse && !query) {
     const explore = await yt.music.getExplore();
     const items = explore.sections.flatMap(s => s.contents.filterType(YTNodes.MusicTwoRowItem));
-    return items.filter(x => x.item_type === 'album' && x.id).slice(0, 12).map(x => ({
+    const entries = items.filter(x => x.item_type === 'album' && x.id).slice(0, 12).map((x): Entry => ({
       id: x.id as string, kind: 'album', title: x.title.toString(), source: 'youtube', seconds: 0,
       artist: x.subtitle?.toString().split(' • ').at(-1) || '',
       cover: upgradeCoverUrl(x.thumbnail?.at(-1)?.url ?? x.thumbnail?.[0]?.url, 544),
     }));
+    return { entries };
   }
 	if (!browse) {
 		const page = await yt.music.search(query, { type: kind });
@@ -58,16 +67,30 @@ export async function musicQuery(kind: Kind, query: string, browse: boolean): Pr
 	} else if (kind === 'album' && query.startsWith('VL')) {
 		const page = await yt.music.getPlaylist(query);
 		rows = [...(page.items ?? [])].filter((row): row is MusicRow => row.is(YTNodes.MusicResponsiveListItem));
-		parent = { title: page.header?.is(YTNodes.MusicDetailHeader, YTNodes.MusicResponsiveHeader) ? page.header.title?.toString() ?? '' : '', artist: '' };
+		const header = page.header;
+		if (header?.is(YTNodes.MusicDetailHeader, YTNodes.MusicResponsiveHeader)) {
+			const cover = header.is(YTNodes.MusicDetailHeader) ? header.thumbnails.at(-1) : header.thumbnail?.contents.at(-1);
+			parent = { title: header.title?.toString() ?? '', artist: '' };
+			collection = collectionEntry(query, kind, parent.title, '', cover?.url);
+		}
 		resultKind = 'song';
 	} else if (kind === 'album') {
     const page = await yt.music.getAlbum(query);
     rows = [...(page.contents ?? [])];
-    parent = { title: page.header?.title?.toString() ?? '', artist: page.header?.is(YTNodes.MusicResponsiveHeader) ? page.header.strapline_text_one?.toString() ?? '' : '' };
+		const header = page.header;
+		if (header) {
+			const cover = header.is(YTNodes.MusicDetailHeader) ? header.thumbnails.at(-1) : header.thumbnail?.contents.at(-1);
+			parent = { title: header.title?.toString() ?? '', artist: header.is(YTNodes.MusicDetailHeader) ? header.author?.name ?? '' : header.strapline_text_one?.toString() ?? '' };
+			collection = collectionEntry(query, kind, parent.title, parent.artist, cover?.url);
+		}
     resultKind = 'song';
   } else if (kind === 'artist') {
     const page = await yt.music.getArtist(query);
     rows = page.sections.flatMap(s => s.is(YTNodes.MusicShelf) ? [...s.contents] : []);
+		const header = page.header;
+		const cover = header?.is(YTNodes.MusicImmersiveHeader) ? header.thumbnail?.contents.at(-1)
+			: header?.is(YTNodes.MusicVisualHeader) ? header.foreground_thumbnail.at(-1) : undefined;
+		collection = collectionEntry(query, kind, header?.title?.toString(), '', cover?.url);
     resultKind = 'song';
   }
   const unique = new Map<string, Entry>();
@@ -75,7 +98,7 @@ export async function musicQuery(kind: Kind, query: string, browse: boolean): Pr
     const result = entry(row, resultKind, parent);
     if (result && !unique.has(result.id)) unique.set(result.id, result);
   }
-  return [...unique.values()].slice(0, 100);
+  return { entries: [...unique.values()].slice(0, 100), collection };
 }
 
 export async function musicHome(): Promise<{ title: string; entries: Entry[] }[]> {
@@ -101,7 +124,7 @@ export async function musicHome(): Promise<{ title: string; entries: Entry[] }[]
 	});
 }
 
-const cache = new Map<string, { at: number; result: Promise<{ entries: Entry[]; sections?: { title: string; entries: Entry[] }[] }> }>();
+const cache = new Map<string, { at: number; result: Promise<Catalog> }>();
 const ALLOWED_IMG_HOST =
 	/^(?:(?:lh\d|yt\d)\.googleusercontent\.com|i\.ytimg\.com|(?:e-cdns-images|cdn-images)\.dzcdn\.net|lastfm\.freetls\.fastly\.net)$/i;
 
@@ -162,7 +185,7 @@ export async function catalogResponse(url: URL): Promise<Response> {
 			at: Date.now(),
 			result: seed ? recommendations(seed).then(entries=>({entries})) : home
 				? musicHome().then((sections) => ({ sections, entries: sections.flatMap((section) => section.entries) }))
-				: musicQuery(kind as Kind, query, browse).then((entries) => ({ entries })),
+				: musicQuery(kind as Kind, query, browse),
 		};
     cache.set(key, saved);
   }
@@ -291,7 +314,7 @@ async function recommendations(seed: string): Promise<Entry[]> {
 
 	if (collected.length < 8 && seedArtist) {
 		try {
-			const fallback = await musicQuery("song", seedArtist.split(/[,&]/)[0].trim(), false);
+			const { entries: fallback } = await musicQuery("song", seedArtist.split(/[,&]/)[0].trim(), false);
 			for (const entry of fallback) {
 				if (entry.kind === "song") pushEntry(entry);
 			}

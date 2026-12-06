@@ -39,7 +39,7 @@ export function streamUrl(videoId: string, codec: "opus" | "aac" = "opus") {
 	return `${backend}/api/stream?id=${encodeURIComponent(videoId)}${codec === "aac" ? "&codec=aac" : ""}`;
 }
 
-type CatalogData = { entries: Entry[]; sections?: { title: string; entries: Entry[] }[] };
+type CatalogData = { entries: Entry[]; collection?: Entry; sections?: { title: string; entries: Entry[] }[] };
 
 export async function fetchCatalog(params: string, options?: Pick<RequestInit, "cache" | "signal">): Promise<CatalogData> {
 	const path = params === "home" ? "feed=home" : params;
@@ -51,14 +51,12 @@ export async function fetchCatalog(params: string, options?: Pick<RequestInit, "
 		throw new Error("O catálogo retornou uma resposta inválida.");
 	}
 	const sections = Array.isArray(payload.sections) ? payload.sections : undefined;
-	return { entries: Array.isArray(payload.entries) ? payload.entries : sections?.flatMap((section) => section.entries ?? []) ?? [], sections };
+	return { entries: Array.isArray(payload.entries) ? payload.entries : sections?.flatMap((section) => section.entries ?? []) ?? [], sections, collection: payload.collection };
 }
 
-export function useCatalog(params: string | null) {
-	const [data, setData] = useState<{
+export function useCatalog(params: string | null, debounceMs = 0) {
+	const [data, setData] = useState<CatalogData & {
 		query: string | null;
-		entries: Entry[];
-		sections?: { title: string; entries: Entry[] }[];
 		error: string;
 	}>({ query: null, entries: [], error: "" });
 	const [retry, setRetry] = useState(0);
@@ -66,30 +64,35 @@ export function useCatalog(params: string | null) {
 		if (params === null) return;
 		const controller = new AbortController();
 		setData({ query: null, entries: [], error: "" });
-		void fetchCatalog(params, {
-			signal: controller.signal,
-			cache: retry ? "reload" : "default",
-		})
-			.then((payload) => {
-				if (!controller.signal.aborted)
-					setData({ query: params, ...payload, error: "" });
+		const timer = setTimeout(() => {
+			void fetchCatalog(params, {
+				signal: controller.signal,
+				cache: retry ? "reload" : "default",
 			})
-			.catch((error: unknown) => {
-				if (!controller.signal.aborted)
-					setData({
-						query: params,
-						entries: [],
-						sections: undefined,
-						error: error instanceof TypeError
-							? "Não foi possível conectar ao catálogo."
-							: (error instanceof Error && error.message) || "Não foi possível consultar o catálogo.",
-					});
-			});
-		return () => controller.abort();
-	}, [params, retry]);
+				.then((payload) => {
+					if (!controller.signal.aborted)
+						setData({ query: params, ...payload, error: "" });
+				})
+				.catch((error: unknown) => {
+					if (!controller.signal.aborted)
+						setData({
+							query: params,
+							entries: [],
+							error: error instanceof TypeError
+								? "Não foi possível conectar ao catálogo."
+								: (error instanceof Error && error.message) || "Não foi possível consultar o catálogo.",
+						});
+				});
+		}, debounceMs);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
+	}, [params, retry, debounceMs]);
 	return {
 		entries: data.query === params ? data.entries : [],
 		sections: data.query === params ? data.sections : undefined,
+		collection: data.query === params ? data.collection : undefined,
 		error: data.query === params ? data.error : "",
 		loading: params !== null && data.query !== params,
 		retry: () => setRetry((v) => v + 1),

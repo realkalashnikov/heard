@@ -45,15 +45,17 @@ export function Lyrics({
 		<section
 			className={`lyrics ${compact ? "compact" : ""} ${prefs.focusMode ? "focus-mode" : ""}`}
 		>
+			{!synced && (lines.length > 0 || lyrics?.plain) && (
+				<p className="lyric-sync-note">Letra sem sincronização</p>
+			)}
 			{lines.length ? (
 				<div className="lyrics-lines">
 					{lines.map((line, i) => {
 						const dist = current < 0 ? i + 1 : Math.abs(i - current);
 						const isActive = synced && i === current;
 						if (prefs.focusMode && current >= 0 && dist > 2) return null;
-						const distTag = !synced
-							? "plain"
-							: isActive
+						const Line = synced && onSeek ? "button" : "p";
+						const distTag = !synced ? "plain" : isActive
 								? "0"
 								: dist === 1
 									? "1"
@@ -61,13 +63,14 @@ export function Lyrics({
 										? "2"
 										: "far";
 						return (
-							<button
+							<Line
 								key={`${i}:${line.time}`}
-								type="button"
-								ref={isActive ? activeLine : undefined}
+								type={Line === "button" ? "button" : undefined}
+								ref={isActive ? (node: HTMLElement | null) => { activeLine.current = node; } : undefined}
 								data-dist={distTag}
-								className={`lyric-line ${isActive ? "sung" : i < current ? "passed" : "upcoming"} ${line.backing ? "is-backing" : ""}`}
-								onClick={() => onSeek?.(line.time)}
+								aria-current={isActive || undefined}
+								className={`lyric-line ${isActive ? "sung" : i < current ? "passed" : "upcoming"} ${synced && line.backing ? "is-backing" : ""}`}
+								onClick={Line === "button" ? () => onSeek?.(line.time) : undefined}
 							>
 								<span className="lyric-main">
 									{isActive && !prefs.reducedMotion && line.words?.length
@@ -86,7 +89,7 @@ export function Lyrics({
 												);
 											})
 										: line.text}
-									{line.repeatBadge && (
+									{synced && line.repeatBadge && (
 										<span className="lyric-repeat">{line.repeatBadge}×</span>
 									)}
 								</span>
@@ -101,12 +104,14 @@ export function Lyrics({
 										{line.secondaryTranslation}
 									</span>
 								)}
-							</button>
+							</Line>
 						);
 					})}
 				</div>
 			) : (
-				<p className="plain">{lyrics?.plain || message}</p>
+				lyrics?.plain
+					? <p className="lyric-line lyric-plain-text" data-dist="plain">{lyrics.plain}</p>
+					: <output className="plain">{lyrics ? "Letra indisponível para esta gravação." : message}</output>
 			)}
 			{(writersText || lyrics?.copyright || provider) && (
 				<footer className="lyric-credits">

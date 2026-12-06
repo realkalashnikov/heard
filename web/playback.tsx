@@ -34,6 +34,7 @@ type LiveDeckSlot = {
 };
 
 const SESSION_KEY = "heard:session-playback";
+const EMPTY_SESSION: SavedSession = { queue: [], key: "", position: 0, playing: false };
 const liveGlobal = globalThis as typeof globalThis & {
 	__heardLiveDeck?: LiveDeckSlot;
 };
@@ -63,18 +64,12 @@ function readSession(): SavedSession | null {
 
 function writeSession(patch: Partial<SavedSession>) {
 	try {
-		const prev = readSession() ?? {
-			queue: [],
-			key: "",
-			position: 0,
-			playing: false,
-		};
-		const next: SavedSession = {
-			queue: patch.queue ?? prev.queue,
-			key: patch.key ?? prev.key,
-			position: patch.position ?? prev.position,
-			playing: patch.playing ?? prev.playing,
-		};
+		const previous = readSession() ?? EMPTY_SESSION;
+		const next = { ...previous, ...patch };
+		if (patch.key !== undefined && patch.key !== previous.key) {
+			next.position = patch.position ?? 0;
+			next.playing = patch.playing ?? Boolean(patch.key);
+		}
 		const serialized = JSON.stringify({
 			...next,
 			queue: next.queue.map((item) =>
@@ -107,12 +102,14 @@ export type Transport = {
 	resume(): void;
 	seek(seconds: number): void;
 	volume(value: number): void;
+	vocals(value: number): void;
 };
 export type TransportEvent = {
 	status: "loading" | "playing" | "paused" | "ended" | "error";
 	position: number;
 	duration: number;
 	message?: string;
+	needsGesture?: boolean;
 };
 export type RepeatMode = "off" | "all" | "one";
 export type DeckProps = {
@@ -173,7 +170,6 @@ export function AudioDeck({
 		sponsorCategories,
 	};
 	const syncVolumeRef = useRef<((value: number) => void) | null>(null);
-	const syncVocalRef = useRef<((value: number) => void) | null>(null);
 	const refreshSponsorRef = useRef<
 		((enabled: boolean, categories: SponsorCategory[]) => void) | null
 	>(null);
@@ -181,10 +177,6 @@ export function AudioDeck({
 	useEffect(() => {
 		syncVolumeRef.current?.(volume);
 	}, [volume]);
-
-	useEffect(() => {
-		syncVocalRef.current?.(vocalLevel);
-	}, [vocalLevel]);
 
 	useEffect(() => {
 		refreshSponsorRef.current?.(skipPromotions, sponsorCategories);
@@ -213,52 +205,40 @@ export function AudioDeck({
 		liveGlobal.__heardLiveDeck = { key: itemKey, deck };
 		spare.current = null;
 		const audio = deck.audio;
-		deck.setVocalLevel(latest.current.vocalLevel);
-		if (plan.current.transition !== "gapless" || latest.current.vocalLevel < 0.99) {
-			deck.warmFx();
-		}
 		const restore =
 			!hotDeck && pendingRestore?.key === itemKey ? pendingRestore : null;
-		if (restore) pendingRestore = null;
-		let restoreApplied = false;
-		let unlockGesture: (() => void) | null = null;
-		const clearUnlock = () => {
-			if (!unlockGesture) return;
-			window.removeEventListener("pointerdown", unlockGesture);
-			window.removeEventListener("keydown", unlockGesture);
-			unlockGesture = null;
-		};
-		const tryAutoPlay = () => {
+		pendingRestore = null;
+		let deferredSeek = restore?.position ?? null;
+		let wantsPlayback = hotDeck ? !audio.paused : restore?.playing ?? true;
+		let needsGesture = false;
+		let playAttempt = 0;
+
+		function tryPlay() {
+			if (!wantsPlayback || !active) return;
+			const attempt = ++playAttempt;
 			if (
 				plan.current.transition !== "gapless" ||
-				latest.current.vocalLevel < 0.99
+				latest.current.vocalLevel < 1
 			) {
-				deck.warmFx();
+				// Wake a previously attached graph during the gesture, before awaiting play().
+				deck.warmFx(false);
 			}
-			void audio.play().catch(() => {
-				emit("paused");
-				if (restore?.playing && !unlockGesture) {
-					unlockGesture = () => {
-						clearUnlock();
-						if (!active) return;
-						if (
-							plan.current.transition !== "gapless" ||
-							latest.current.vocalLevel < 0.99
-						) {
-							deck.warmFx();
-						}
-						void audio.play().catch(() => {});
-					};
-					window.addEventListener("pointerdown", unlockGesture, { once: true });
-					window.addEventListener("keydown", unlockGesture, { once: true });
+			void audio.play().catch((error: unknown) => {
+				if (!active || attempt !== playAttempt || !wantsPlayback) return;
+				if (error instanceof DOMException && error.name === "NotAllowedError") {
+					needsGesture = true;
+					emit("paused");
+				} else if (!(error instanceof DOMException && error.name === "AbortError")) {
+					onError();
 				}
 			});
-		};
-		const persistNow = (playingNow = !audio.paused && !audio.ended) => {
+		}
+		const positionOf = () => deferredSeek ?? (Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+		const persistNow = () => {
 			writeSession({
 				key: itemKey,
-				position: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
-				playing: playingNow,
+				position: positionOf(),
+				playing: wantsPlayback && !audio.ended,
 			});
 		};
 		let advancing = false;
@@ -329,14 +309,15 @@ export function AudioDeck({
 			if (!active) return;
 			latest.current.onEvent({
 				status,
-				position: Number.isFinite(audio.currentTime) ? audio.currentTime : 0,
+				position: positionOf(),
 				duration: durationOf(),
 				message,
+				needsGesture,
 			});
 		}
 
 		function checkSkip() {
-			if (!active || !latest.current.skipPromotions || !segments.length) return;
+			if (!active || audio.paused || audio.readyState < 1 || !latest.current.skipPromotions || !segments.length) return;
 			const hit = nextSponsorSkip(segments, audio.currentTime, skipped);
 			if (!hit) return;
 			skipped.add(hit.index);
@@ -370,72 +351,84 @@ export function AudioDeck({
 			fading?.deck.setOutputLevel(volumeLevel);
 			pendingHandoff?.deck.setOutputLevel(volumeLevel);
 		};
-		syncVocalRef.current = (value: number) => {
-			deck.setVocalLevel(value);
-		};
+		deck.setVocalLevel(latest.current.vocalLevel);
 		refreshSponsorRef.current = refreshSegments;
 
 		controls.current = {
-			position: () => audio.currentTime,
+			position: positionOf,
 			pause: () => {
+				++playAttempt;
+				wantsPlayback = false;
+				needsGesture = false;
+				clearWait();
 				cancelHandoff();
 				finishFade(true);
 				audio.pause();
+				persistNow();
+				emit("paused");
 			},
 			resume: () => {
-				if (plan.current.transition !== "gapless" || latest.current.vocalLevel < 0.99) deck.warmFx();
-				void audio.play().catch(() => emit("paused"));
+				wantsPlayback = true;
+				needsGesture = false;
+				persistNow();
+				emit("loading");
+				// A local file may not have a Blob URL yet. The ready handler will start it.
+				if (audio.src) tryPlay();
 			},
 			seek: (seconds) => {
+				if (!Number.isFinite(seconds)) return;
 				cancelHandoff();
 				finishFade(true);
-				const dur = durationOf();
-				audio.currentTime = Math.max(
-					0,
-					dur > 0 ? Math.min(seconds, dur) : seconds,
-				);
-				checkSkip();
-				emit(audio.paused ? "paused" : audio.readyState < 3 ? "loading" : "playing");
+				deferredSeek = Math.max(0, seconds);
+				applySeek();
+				persistNow();
+				emit(!ready && wantsPlayback ? "loading" : audio.paused ? "paused" : audio.readyState < 3 ? "loading" : "playing");
 			},
 			volume: (value) => {
 				syncVolumeRef.current?.(value);
 			},
+			vocals: (value) => {
+				latest.current.vocalLevel = value;
+				deck.setVocalLevel(value);
+				fading?.deck.setVocalLevel(value);
+				tail.current?.deck.setVocalLevel(value);
+				pendingHandoff?.deck.setVocalLevel(value);
+			},
 		};
 
+		function applySeek() {
+			if (deferredSeek === null || audio.readyState < 1) return;
+			const duration = durationOf();
+			const time = duration > 0 ? Math.min(deferredSeek, Math.max(0, duration - 0.05)) : deferredSeek;
+			deferredSeek = null;
+			if (Math.abs(audio.currentTime - time) > 0.001) audio.currentTime = time;
+			checkSkip();
+		}
 		const onLoadedMetadata = () => {
-			if (restore && !restoreApplied && restore.position > 0.5) {
-				restoreApplied = true;
-				const dur = durationOf();
-				audio.currentTime =
-					dur > 0 ? Math.min(restore.position, Math.max(0, dur - 1)) : restore.position;
-			}
+			applySeek();
 			refreshSegments();
-			if (!ready || buffering) emit("loading");
-			else if (audio.paused) emit("paused");
+			if (!wantsPlayback || needsGesture) emit("paused");
+			else if (!ready || buffering) emit("loading");
 		};
 		const onCanPlay = () => {
+			if (audio.readyState < 3) return;
 			clearWait();
-			if (restore && !restoreApplied && restore.position > 0.5) {
-				restoreApplied = true;
-				const dur = durationOf();
-				audio.currentTime =
-					dur > 0 ? Math.min(restore.position, Math.max(0, dur - 1)) : restore.position;
-			}
-			if (!ready) {
-				ready = true;
-				if (!restore || restore.playing) {
-					tryAutoPlay();
-				} else {
-					emit("paused");
-				}
-			}
+			applySeek();
+			if (ready || audio.seeking) return;
+			ready = true;
+			if (wantsPlayback) tryPlay();
+			else emit("paused");
 		};
 		const onPlaying = () => {
+			if (!wantsPlayback || audio.paused) return;
 			clearWait();
 			buffering = false;
 			ready = true;
-			clearUnlock();
-			persistNow(true);
+			needsGesture = false;
+			if (plan.current.transition !== "gapless" || latest.current.vocalLevel < 1) deck.warmFx(false);
+			deck.setVocalLevel(latest.current.vocalLevel);
+			checkSkip();
+			persistNow();
 			emit("playing");
 		};
 		const onWaiting = () => {
@@ -451,8 +444,9 @@ export function AudioDeck({
 		const onPause = () => {
 			clearWait();
 			buffering = false;
-			if (!audio.ended) {
-				persistNow(false);
+			if (audio.paused && !audio.ended && !needsGesture) {
+				wantsPlayback = false;
+				persistNow();
 				emit("paused");
 			}
 		};
@@ -530,20 +524,26 @@ export function AudioDeck({
 			return true;
 		}
 		const onEnded = () => {
-			if (!advancing && !advance(0)) emit("ended");
+			if (!advancing && !advance(0)) {
+				persistNow();
+				emit("ended");
+			}
 		};
-		const onError = () =>
+		function onError() {
+			needsGesture = false;
 			emit(
 				"error",
 				track.source === "youtube"
 					? "Não foi possível reproduzir esta faixa no momento."
 					: "Arquivo ausente ou formato não suportado neste dispositivo.",
 			);
+		}
 		const onTimeUpdate = () => checkSkip();
 
 		audio.addEventListener("loadedmetadata", onLoadedMetadata);
 		audio.addEventListener("durationchange", onLoadedMetadata);
 		audio.addEventListener("canplay", onCanPlay);
+		audio.addEventListener("seeked", onCanPlay);
 		audio.addEventListener("playing", onPlaying);
 		audio.addEventListener("waiting", onWaiting);
 		audio.addEventListener("pause", onPause);
@@ -583,9 +583,11 @@ export function AudioDeck({
 					.finally(() => window.clearTimeout(timerId));
 			}
 		}
-		const onPageHide = () => persistNow();
-		window.addEventListener("pagehide", onPageHide);
-		window.addEventListener("beforeunload", onPageHide);
+		const onVisibilityChange = () => {
+			if (document.visibilityState === "hidden") persistNow();
+		};
+		window.addEventListener("pagehide", persistNow);
+		document.addEventListener("visibilitychange", onVisibilityChange);
 
 		if (audio.error) onError();
 		else if (hotDeck && audio.paused && audio.readyState >= 2) {
@@ -593,20 +595,21 @@ export function AudioDeck({
 			emit("paused");
 		} else if (!audio.paused && audio.readyState >= 3) onPlaying();
 		else if (audio.readyState >= 3) onCanPlay();
-		else emit("loading");
+		else emit(wantsPlayback ? "loading" : "paused");
+		if (hotDeck) persistNow();
 
 		let saveTick = 0;
 		const timer = window.setInterval(() => {
 			if (!audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 3 && !buffering && !advancing) {
 				// Persist session every ~10s instead of 1s to avoid main-thread localStorage stutters
 				saveTick = (saveTick + 1) % 40;
-				if (saveTick === 0) persistNow(true);
+				if (saveTick === 0) persistNow();
 				checkSkip();
 				const { next, transition } = plan.current;
 				const remaining = audio.duration - audio.currentTime;
 				// Pre-warm current deck Web Audio graph early when transition or karaoke may use it
 				if (transition !== "gapless" && audio.currentTime >= 2) {
-					deck.warmFx();
+					deck.warmFx(false);
 				}
 				// Analyze outgoing track early so planMix never decodes both tracks back-to-back near the end
 				if (
@@ -642,7 +645,7 @@ export function AudioDeck({
 					&& incoming && incoming.audio.duration >= nativePlan.seconds * 1.08 + nativePlan.cue_in
 					? nativePlan : null;
 				if (!pendingHandoff && incoming && incoming.audio.readyState >= 1) {
-					if (transition !== "gapless" && incoming.audio.readyState >= 3) incoming.warmFx();
+					if (transition !== "gapless" && incoming.audio.readyState >= 3) incoming.warmFx(false);
 					const cue = mix?.cue_in ?? 0;
 					if (Math.abs(incoming.audio.currentTime - cue) > 0.035) incoming.audio.currentTime = cue;
 				}
@@ -670,20 +673,19 @@ export function AudioDeck({
 		return () => {
 			active = false;
 			cancelHandoff();
-			clearUnlock();
 			clearWait();
 			if (fadeRaf) cancelAnimationFrame(fadeRaf);
-			window.removeEventListener("pagehide", onPageHide);
-			window.removeEventListener("beforeunload", onPageHide);
+			window.removeEventListener("pagehide", persistNow);
+			document.removeEventListener("visibilitychange", onVisibilityChange);
 			clearInterval(timer);
 			sponsorAbort.abort();
 			controls.current = null;
 			syncVolumeRef.current = null;
-			syncVocalRef.current = null;
 			refreshSponsorRef.current = null;
 			audio.removeEventListener("loadedmetadata", onLoadedMetadata);
 			audio.removeEventListener("durationchange", onLoadedMetadata);
 			audio.removeEventListener("canplay", onCanPlay);
+			audio.removeEventListener("seeked", onCanPlay);
 			audio.removeEventListener("playing", onPlaying);
 			audio.removeEventListener("waiting", onWaiting);
 			audio.removeEventListener("pause", onPause);
@@ -750,6 +752,7 @@ export function useQueue() {
 		);
 	}, [queue, index, current, shuffle, repeat]);
 	function advance(targetKey: string, handoff?: TransportEvent) {
+		writeSession({ key: targetKey, position: handoff?.position ?? 0, playing: true });
 		setState(handoff ?? { status: "loading", position: 0, duration: 0 });
 		if (repeat !== "all") {
 			setQueue((previous) => {
@@ -870,7 +873,7 @@ export function useQueue() {
 
 	function toggle() {
 		if (!current && queue[0]) select(queue[0].key);
-		else if (state.status === "playing") controls.current?.pause();
+		else if (state.status === "playing" || state.status === "loading") controls.current?.pause();
 		else if (state.status === "error" && current) append(current.track, true);
 		else controls.current?.resume();
 	}

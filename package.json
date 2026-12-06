@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "biome lint packages web server api vite.config.ts",
-    "build": "vite build --base=./",
+    "build": "vite build",
     "native": "bun scripts/tauri.mjs",
     "dev": "vite"
   },
