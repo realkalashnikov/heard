@@ -17,14 +17,17 @@ import type { LyricPrefs } from "../packages/core/src/lyrics";
 import { type ArtworkTheme, StageBackdrop } from "./artwork";
 import { openExternalUrl } from "./external";
 import { Lyrics } from "./lyrics";
-import { Art } from "./music";
+import { MixArtwork, MixBadge } from "./mix-visual";
+import type { ActiveMix, QueueItem } from "./playback";
 import type { MainPage } from "./routes";
 import { StageChrome } from "./stage-chrome";
 import type { Transition } from "./transition";
 import { TransportGlyph } from "./transport-glyph";
 
 type NowPlayingProps = {
-	track?: Entry;
+	current?: QueueItem;
+	next?: QueueItem;
+	previousTrack?: Entry;
 	mesh: boolean;
 	stageTheme?: ArtworkTheme;
 	glow: string;
@@ -38,7 +41,7 @@ type NowPlayingProps = {
 	hasLastfm: boolean;
 	hasJamRoom: boolean;
 	transition: Transition;
-	mixLabel?: string;
+	mix: ActiveMix | null;
 	position: number;
 	duration: number;
 	playing: boolean;
@@ -64,7 +67,9 @@ type NowPlayingProps = {
 };
 
 export function NowPlaying({
-	track,
+	current,
+	next,
+	previousTrack,
 	mesh,
 	stageTheme,
 	glow,
@@ -78,7 +83,7 @@ export function NowPlaying({
 	hasLastfm,
 	hasJamRoom,
 	transition,
-	mixLabel,
+	mix,
 	position,
 	duration,
 	playing,
@@ -102,6 +107,7 @@ export function NowPlaying({
 	vocalLevel,
 	onSetVocalLevel,
 }: NowPlayingProps) {
+	const track = current?.track;
 	const RepeatIcon = repeat === "one" ? RepeatOnce : Repeat;
 	const vocalsReduced = vocalLevel < 1;
 	const vocalButton = useRef<HTMLButtonElement>(null);
@@ -118,9 +124,7 @@ export function NowPlaying({
 
 			<div className={`now-grid ${nowLyrics ? "with-lyrics" : ""}`}>
 				<div className="now-player">
-					<div className="now-art-wrap">
-						<Art entry={track} large />
-					</div>
+					<MixArtwork current={current} next={next} previousTrack={previousTrack} mix={mix} />
 
 					<div className="now-meta">
 						<div className="now-meta-text">
@@ -175,13 +179,9 @@ export function NowPlaying({
 					<div className="now-controls">
 						<div className="timeline now-timeline">
 							<span>{clock(position)}</span>
-							<span className="now-mix-tag">
-								{transition === "automix"
-									? mixLabel || "Automix"
-									: transition === "crossfade"
-										? "Crossfade"
-										: ""}
-							</span>
+							<output className="now-mix-tag">
+								{mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
+							</output>
 							<input
 								type="range"
 								aria-label="Posição da faixa"

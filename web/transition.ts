@@ -216,6 +216,7 @@ export function scheduleTransition(
 	let nextMeter = 0;
 	const tailSeconds = style || tweaks ? 2.15 : 0.04;
 	return {
+		duration,
 		elapsed,
 		updateTweaks,
 		update() {

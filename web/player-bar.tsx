@@ -6,12 +6,15 @@ import {
 } from "./icons";
 import type { CSSProperties } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
+import { MixBadge } from "./mix-visual";
 import { Art } from "./music";
+import type { ActiveMix } from "./playback";
 import type { Page } from "./routes";
 import { TransportGlyph } from "./transport-glyph";
 
 type PlayerBarProps = {
 	track: Entry;
+	mix: ActiveMix | null;
 	page: Page;
 	playing: boolean;
 	loadingAudio: boolean;
@@ -34,6 +37,7 @@ type PlayerBarProps = {
 
 export function PlayerBar({
 	track,
+	mix,
 	page,
 	playing,
 	loadingAudio,
@@ -55,6 +59,7 @@ export function PlayerBar({
 }: PlayerBarProps) {
 	return (
 		<section className="bar" aria-label="Player">
+			<output className="bar-mix">{mix && <MixBadge mix={mix} />}</output>
 			<button
 				type="button"
 				className="current"

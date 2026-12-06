@@ -8,7 +8,7 @@ import {
 	nextSponsorSkip,
 	parseSponsorSegments,
 } from "../packages/core/src/sponsorblock";
-import { analyzeEntry, type HeardMix, planMix } from "./automix";
+import { analyzeEntry, type HeardMix, type MixStyle, planMix } from "./automix";
 import { readPreference, remember } from "./library";
 import {
 	bpmMatchRate,
@@ -20,6 +20,15 @@ import {
 } from "./transition";
 
 export type QueueItem = { key: string; track: Entry; auto?: boolean };
+
+export type ActiveMix = {
+	from: QueueItem;
+	toKey: string;
+	mode: Exclude<Transition, "gapless">;
+	style?: MixStyle;
+	duration: number;
+	elapsed: () => number;
+};
 
 type SavedSession = {
 	queue: QueueItem[];
@@ -111,13 +120,15 @@ export type TransportEvent = {
 	message?: string;
 	needsGesture?: boolean;
 };
+type Handoff = { event: TransportEvent; visual?: ActiveMix };
 export type RepeatMode = "off" | "all" | "one";
 export type DeckProps = {
 	itemKey: string;
 	next?: QueueItem;
 	transition: Transition;
-	onAdvance: (key: string, handoff?: TransportEvent) => void;
+	onAdvance: (key: string, handoff?: Handoff) => void;
 	onMix: (mix: HeardMix) => void;
+	onMixEnd: (mix: ActiveMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
 	onNotice?: (message: string) => void;
@@ -134,6 +145,7 @@ export function AudioDeck({
 	transition,
 	onAdvance,
 	onMix,
+	onMixEnd,
 	track,
 	controls,
 	onEvent,
@@ -150,9 +162,10 @@ export function AudioDeck({
 	const tail = useRef<{
 		deck: PreparedDeck;
 		fade: ReturnType<typeof scheduleTransition>;
+		visual: ActiveMix | null;
 	} | null>(null);
-	const plan = useRef({ next, transition, onAdvance, onMix });
-	plan.current = { next, transition, onAdvance, onMix };
+	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd });
+	plan.current = { next, transition, onAdvance, onMix, onMixEnd };
 	const latest = useRef({
 		onEvent,
 		onNotice,
@@ -263,12 +276,20 @@ export function AudioDeck({
 			handoff?.deck.audio.pause();
 		}
 
+		function clearActiveMix() {
+			if (!fading?.visual) return;
+			const visual = fading.visual;
+			fading.visual = null;
+			plan.current.onMixEnd(visual);
+		}
+
 		function finishFade(interrupted = false) {
 			if (fadeRaf) {
 				cancelAnimationFrame(fadeRaf);
 				fadeRaf = 0;
 			}
 			if (!fading) return;
+			clearActiveMix();
 			fading.deck.close();
 			fading = null;
 			if (interrupted) deck.clearMixEffect();
@@ -280,7 +301,9 @@ export function AudioDeck({
 				fadeRaf = 0;
 				return;
 			}
-			if (fading.fade.update().finished) {
+			const result = fading.fade.update();
+			if (result.handedOff) clearActiveMix();
+			if (result.finished) {
 				finishFade();
 				return;
 			}
@@ -445,6 +468,8 @@ export function AudioDeck({
 			clearWait();
 			buffering = false;
 			if (audio.paused && !audio.ended && !needsGesture) {
+				cancelHandoff();
+				finishFade(true);
 				wantsPlayback = false;
 				persistNow();
 				emit("paused");
@@ -492,27 +517,38 @@ export function AudioDeck({
 				}
 				const left = durationOf() - audio.currentTime - 0.02;
 				advancing = true;
-				if (!gapless && left > 0.08) {
+				let visual: ActiveMix | undefined;
+				if (mode !== "gapless" && !gapless && left > 0.08) {
 					const style = mix?.style ?? (mode === "automix"
 						? (deck.isQuiet() ? "reverb_wash" : "lowpass_sweep") : undefined);
-					tail.current = {
-						deck,
-						fade: scheduleTransition(deck, incomingDeck, {
-							seconds: Math.min(seconds, left),
-							gainB: mix?.gain_b ?? 1,
-							style,
-							beatMs: mix?.beat_ms ?? 500,
-							rate,
-						}),
+					const fade = scheduleTransition(deck, incomingDeck, {
+						seconds: Math.min(seconds, left),
+						gainB: mix?.gain_b ?? 1,
+						style,
+						beatMs: mix?.beat_ms ?? 500,
+						rate,
+					});
+					visual = {
+						from: { key: itemKey, track },
+						toKey: incomingKey,
+						mode,
+						style,
+						duration: fade.duration,
+						elapsed: fade.elapsed,
 					};
+					tail.current = { deck, fade, visual };
 					if (mix) plan.current.onMix(mix);
 				} else {
 					incomingDeck.setGain(1);
 					incomingDeck.rampRate(1, 1, 0);
 				}
 				plan.current.onAdvance(incomingKey, {
-					status: "playing", position: incoming.currentTime,
-					duration: Number.isFinite(incoming.duration) ? incoming.duration : next.track.seconds,
+					event: {
+						status: "playing",
+						position: incoming.currentTime,
+						duration: Number.isFinite(incoming.duration) ? incoming.duration : next.track.seconds,
+					},
+					visual,
 				});
 			}).catch(() => {
 				if (pendingHandoff !== handoff) return;
@@ -530,6 +566,8 @@ export function AudioDeck({
 			}
 		};
 		function onError() {
+			cancelHandoff();
+			finishFade(true);
 			needsGesture = false;
 			emit(
 				"error",
@@ -682,6 +720,7 @@ export function AudioDeck({
 			controls.current = null;
 			syncVolumeRef.current = null;
 			refreshSponsorRef.current = null;
+			clearActiveMix();
 			audio.removeEventListener("loadedmetadata", onLoadedMetadata);
 			audio.removeEventListener("durationchange", onLoadedMetadata);
 			audio.removeEventListener("canplay", onCanPlay);
@@ -724,6 +763,7 @@ export function useQueue() {
 	const [repeat, setRepeat] = useState<RepeatMode>(() =>
 		readPreference("repeat", "off"),
 	);
+	const [mix, setMix] = useState<ActiveMix | null>(null);
 	const [state, setState] = useState<TransportEvent>(() => {
 		const saved = readSession();
 		return {
@@ -751,9 +791,10 @@ export function useQueue() {
 			(repeat === "all" && queue.length > 1 ? queue[0] : undefined)
 		);
 	}, [queue, index, current, shuffle, repeat]);
-	function advance(targetKey: string, handoff?: TransportEvent) {
-		writeSession({ key: targetKey, position: handoff?.position ?? 0, playing: true });
-		setState(handoff ?? { status: "loading", position: 0, duration: 0 });
+	function advance(targetKey: string, handoff?: Handoff) {
+		writeSession({ key: targetKey, position: handoff?.event.position ?? 0, playing: true });
+		setState(handoff?.event ?? { status: "loading", position: 0, duration: 0 });
+		setMix(handoff?.visual ?? null);
 		if (repeat !== "all") {
 			setQueue((previous) => {
 				const targetIdx = previous.findIndex((x) => x.key === targetKey);
@@ -762,6 +803,9 @@ export function useQueue() {
 			});
 		}
 		setKey(targetKey);
+	}
+	function endMix(visual: ActiveMix) {
+		setMix((active) => active === visual ? null : active);
 	}
 
 	function select(targetKey: string) {
@@ -914,6 +958,8 @@ export function useQueue() {
 		queue,
 		current,
 		next,
+		mix: mix?.toKey === key ? mix : null,
+		endMix,
 		advance,
 		index,
 		state,

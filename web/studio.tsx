@@ -44,7 +44,6 @@ import { onProfileSync, pullLocalProfile } from "./sync";
 import {
 	automixStats,
 	type HeardMix,
-	MIX_STYLE_LABELS,
 	voteMix,
 } from "./automix";
 import type { Transition } from "./transition";
@@ -166,7 +165,10 @@ export function Studio() {
 		readPreference("transition", "automix"),
 	);
 	const track = player.current?.track;
-	const currentTrack = locals.find((entry) => entry.id === track?.id) ?? track;
+	const localById = useMemo(() => new Map(locals.map((entry) => [entry.id, entry])), [locals]);
+	const currentTrack = track && (localById.get(track.id) ?? track);
+	const upcoming = player.next;
+	const outgoing = player.mix?.from.track;
 	const stageTheme = useArtworkTheme(currentTrack?.cover);
 	const glow = stageTheme?.glow;
 	const collection = useCatalog(route.page === "detail"
@@ -299,9 +301,8 @@ export function Studio() {
 		450,
 	);
 	const savedEntries = useMemo(() => {
-		const localById = new Map(locals.map((entry) => [entry.id, entry]));
 		return saved.map((entry) => localById.get(entry.id) ?? entry);
-	}, [locals, saved]);
+	}, [localById, saved]);
 	const savedIds = new Set(saved.map((x) => x.id));
 	const playlist = route.page === "playlist" ? playlists.find(({ id }) => id === route.id) : undefined;
 	const effectiveVolume = muted ? 0 : volume;
@@ -771,7 +772,9 @@ export function Studio() {
 
 					{page === "playing" && (
 						<NowPlaying
-							track={currentTrack}
+							current={player.current && currentTrack ? { ...player.current, track: currentTrack } : undefined}
+							next={upcoming && { ...upcoming, track: localById.get(upcoming.track.id) ?? upcoming.track }}
+							previousTrack={outgoing && localById.get(outgoing.id)}
 							mesh={mesh}
 							stageTheme={stageTheme}
 							glow={glow ?? "#ab214c"}
@@ -789,11 +792,7 @@ export function Studio() {
 							hasLastfm={Boolean(lastfm.account)}
 							hasJamRoom={Boolean(jam.room)}
 							transition={transition}
-							mixLabel={
-								lastMix
-									? `Automix · ${MIX_STYLE_LABELS[lastMix.style]}`
-									: undefined
-							}
+							mix={player.mix}
 							position={player.state.position}
 							duration={duration}
 							playing={playing}
@@ -861,12 +860,8 @@ export function Studio() {
 			{player.current && track && (
 				<AudioDeck
 					itemKey={player.current.key}
-					onMix={(mix) => {
-						setLastMix(mix);
-						setNotice(
-							`Automix · ${MIX_STYLE_LABELS[mix.style]} (${Math.round(mix.bpm_a)}→${Math.round(mix.bpm_b)} BPM · ${mix.seconds}s)`,
-						);
-					}}
+					onMix={setLastMix}
+					onMixEnd={player.endMix}
 					next={player.next}
 					transition={transition}
 					onAdvance={player.advance}
@@ -884,6 +879,7 @@ export function Studio() {
 			{!isStage && currentTrack && (
 				<PlayerBar
 					track={currentTrack}
+					mix={player.mix}
 					page={page}
 					playing={playing}
 					loadingAudio={loadingAudio}

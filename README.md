@@ -14,6 +14,12 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 
 [Ver Letras em tela estreita](docs/letras-mobile.png). As capturas do palco e do controle vocal usam catálogo, capas e letras reais, com áudio de teste no Edge local.
 
+| Tocando agora · passagem entre capas |
+| --- |
+| ![A capa de Sonho Bom se expande do centro da capa de Por Supuesto, com o indicador Mixando abaixo da régua](docs/player-mixando.png) |
+
+[Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
+
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
 | ![Tela de Ajustes limpa e direta](docs/ajustes.png) | ![Aplicativo Heard no Windows](docs/app-windows.png) |
@@ -23,7 +29,7 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 - **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.
 - **Letras e Karaokê**: o palco de **Letras** dá espaço aos versos; letras sem sincronia ficam brancas e rolam manualmente. **Tocando agora** mantém a capa, os controles e letras opcionais. A redução vocal Mid-Side permanece entre faixas e recargas neste navegador ou app até você restaurar os vocais.
 - **Navegação e retomada**: cada tela tem um endereço próprio. O áudio segue ao navegar; recarregar mantém a faixa, sua ocorrência na fila, a posição e a intenção de tocar. Se o navegador pedir um gesto, use **Continuar de 1:23** (com o ponto salvo da sua faixa).
-- **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.
+- **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Durante a sobreposição, aparece **Mixando** e a próxima capa se expande a partir da anterior em **Tocando agora**. Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.
 - **Integrações**:
   - **[Spotify](docs/integracoes.md#spotify)**: importe playlists dos Dados da conta para a Biblioteca, preservando ordem e duplicatas.
   - **[Last.fm](docs/integracoes.md)**: scrobbles, histórico, perfil, curtidas, rankings e gráficos.
