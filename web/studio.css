@@ -12,7 +12,7 @@
 	--tint: light-dark(rgba(26, 18, 36, 0.045), rgba(255, 255, 255, 0.075));
 	--nav-active: light-dark(rgba(171, 33, 76, 0.1), rgba(255, 255, 255, 0.12));
 	--accent: light-dark(var(--brand), #f06292);
-	--accent-ink: #ffffff;
+	--accent-ink: light-dark(#fff, #290b1c);
 	--selection: color-mix(in srgb, var(--accent) 15%, transparent);
 	--glass-shadow: light-dark(
 		0 14px 40px rgba(34, 16, 36, 0.1),
@@ -25,7 +25,7 @@
 	--ambient-photo-opacity: 0.34;
 	--ambient-photo-brightness: 0.62;
 	--ambient-orb-opacity: 0.52;
-	font: 100% / 1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", sans-serif;
+	font: 100% / 1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
 	-webkit-font-smoothing: antialiased;
 	background: var(--paper);
 	color: var(--ink);
@@ -345,6 +345,16 @@ h2 {
 	border-top: 1px solid var(--line);
 }
 
+.rail-integrations {
+	padding-bottom: 16px;
+}
+
+.sidebar-collapsed .rail-integrations {
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
 .rail nav button,
 .mobile-nav button {
 	display: flex;
@@ -628,6 +638,8 @@ h2 {
 	display: flex;
 	align-items: end;
 	justify-content: space-between;
+	gap: 8px 14px;
+	flex-wrap: wrap;
 	margin: 0 0 14px;
 }
 
@@ -666,10 +678,6 @@ h2 {
 	transform: translateY(-3px);
 }
 
-.shelf {
-	position: relative;
-}
-
 .shelf-track {
 	display: grid;
 	grid-auto-flow: column;
@@ -677,57 +685,19 @@ h2 {
 	gap: 22px;
 	overflow-x: auto;
 	scroll-snap-type: x proximity;
-	scrollbar-width: none;
-	padding: 6px 2px 10px;
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in srgb, var(--soft) 45%, transparent) transparent;
+	list-style: none;
+	padding: 6px 4px 12px;
 }
 
-.shelf-track::-webkit-scrollbar {
-	display: none;
-}
-
-.shelf-track .album {
+.shelf-track li {
+	min-width: 0;
 	scroll-snap-align: start;
 }
 
-.shelf-arrow {
-	position: absolute;
-	top: 38%;
-	transform: translateY(-50%);
-	z-index: 2;
-	width: 38px;
-	height: 38px;
-	border-radius: 50%;
-	display: grid;
-	place-items: center;
-	background: var(--glass-strong);
-	border: 0;
-	box-shadow: var(--glass-shadow);
-	opacity: 0;
-	pointer-events: none;
-	transition: opacity 0.18s ease, transform 0.16s ease;
-}
-
-.shelf-arrow:disabled {
-	opacity: 0;
-	pointer-events: none;
-}
-
-.shelf-arrow.left {
-	left: -10px;
-}
-
-.shelf-arrow.right {
-	right: -10px;
-}
-
-.shelf:hover .shelf-arrow:not(:disabled),
-.shelf:focus-within .shelf-arrow:not(:disabled) {
-	opacity: 1;
-	pointer-events: auto;
-}
-
-.shelf-arrow:hover:not(:disabled) {
-	transform: translateY(-50%) scale(1.06);
+.shelf-track .album {
+	width: 100%;
 }
 
 .albums {
@@ -828,6 +798,7 @@ h2 {
 }
 
 .segments {
+	min-inline-size: 0;
 	display: inline-flex;
 	gap: 4px;
 	padding: 4px;
@@ -935,16 +906,6 @@ h2 {
 
 .ot-toggle.is-on {
 	color: var(--accent);
-}
-
-.ot-toggle.is-on::after {
-	content: "";
-	position: absolute;
-	bottom: 3px;
-	width: 4px;
-	height: 4px;
-	border-radius: 50%;
-	background: var(--accent);
 }
 
 .time,
@@ -1356,6 +1317,7 @@ body:has(.more-sheet[open]) { overflow: hidden; }
 .more-content { padding: 18px 20px calc(16px + env(safe-area-inset-bottom)); }
 .more-content header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .more-content nav { display: grid; }
+.more-content nav h3 { margin: 16px 0 4px; color: var(--soft); font-size: .85rem; }
 .more-content nav button { display: flex; align-items: center; gap: 14px; min-height: 46px; text-align: left; border-top: 1px solid var(--line); }
 .more-content nav svg { width: 22px; height: 22px; color: var(--accent); }
 .more-content [aria-current="page"] { color: var(--accent); font-weight: 650; }
@@ -1372,11 +1334,25 @@ body:has(.more-sheet[open]) { overflow: hidden; }
 	margin: 0;
 }
 .collections button { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 10px; background: var(--panel); text-align: start; }
+.collections button:where(:hover) { background: color-mix(in srgb, var(--tint), var(--panel)); }
 .collections button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 .collection-art { flex: none; display: grid; place-items: center; width: 64px; aspect-ratio: 1; border-radius: 6px; overflow: hidden; color: white; background: linear-gradient(155deg, #d45079, var(--brand)); }
 .collection-art[data-local="true"] { background: linear-gradient(155deg, #787085, #494651); }
 .collection-art .artwork { width: 100%; }
 .collection-art > svg { width: 28px; height: 28px; }
+
+.search-recent { margin-top: 26px; }
+.search-recent .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; text-align: start; }
+.browse-filters { margin-block: 14px 20px; }
+.library-heading { margin-top: 24px; }
+.library-tools, .library-sort { display: flex; align-items: center; gap: 10px; }
+.library-tools { flex-wrap: wrap; margin-block: 12px; }
+.library-tools .catalog-search { flex: 1 1 230px; min-width: 0; margin: 0; }
+.library-sort { color: var(--soft); font-size: .85rem; }
+.library-sort .select-field { min-height: 40px; }
+
+.queue-page section + section { margin-top: 28px; }
+.queue-count { color: var(--soft); font-size: .82rem; white-space: nowrap; }
 
 /* Cohesive frosted tonal glass genre tiles harmonized with Heard's palette. */
 .genre-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(228px, 100%), 1fr)); gap: 18px; }

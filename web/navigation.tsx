@@ -1,17 +1,19 @@
 import {
 	Books,
+	Conversation,
 	DotsThree,
 	Faders,
 	GearSix,
 	House,
 	MagnifyingGlass,
+	Playlist,
 	Queue,
 	Quotes,
 	SidebarSimple,
 	UsersThree,
 	Waveform,
 	X,
-} from "@phosphor-icons/react";
+} from "./icons";
 import { useEffect, useRef } from "react";
 
 const listen = [
@@ -23,16 +25,25 @@ const playback = [
 	{ id: "queue", name: "Fila", icon: Queue },
 	{ id: "lyrics", name: "Letras", icon: Quotes },
 ] as const;
-const studio = [
-	{ id: "mix", name: "Transições", icon: Faders },
+const transitions = { id: "mix", name: "Transition Studio", icon: Faders } as const;
+const settings = { id: "settings", name: "Ajustes", icon: GearSix } as const;
+const integrations = [
 	{ id: "jam", name: "Jam", icon: UsersThree },
 	{ id: "lastfm", name: "Last.fm", icon: Waveform },
+	{ id: "discord", name: "Discord", icon: Conversation },
+	{ id: "spotify", name: "Spotify", icon: Playlist },
 ] as const;
-const settings = { id: "settings", name: "Ajustes", icon: GearSix } as const;
+type IntegrationPage = (typeof integrations)[number]["id"];
 type Destination =
-	| (typeof listen | typeof playback | typeof studio)[number]
+	| (typeof listen | typeof playback | typeof integrations)[number]
+	| typeof transitions
 	| typeof settings;
-export type Page = Destination["id"] | "detail" | "playing";
+export type Page = Destination["id"] | "detail" | "playlist" | "playing";
+
+export function integrationFromHash(hash: string): IntegrationPage | undefined {
+	if (hash.startsWith("#lastfm=")) return "lastfm";
+	if (/^#jam=[A-Za-z0-9]{4,12}$/i.test(hash)) return "jam";
+}
 
 export function Navigation({
 	page,
@@ -56,7 +67,7 @@ export function Navigation({
 	}, []);
 
 	function link({ id, name, icon: Icon }: Destination) {
-		const active = id === page;
+		const active = id === page || (id === "library" && page === "playlist");
 		return (
 			<button
 				type="button"
@@ -69,7 +80,7 @@ export function Navigation({
 					go(id);
 				}}
 			>
-				<Icon weight={active ? "fill" : "regular"} aria-hidden="true" />
+				<Icon weight={active ? "fill" : "regular"} />
 				<span>{name}</span>
 			</button>
 		);
@@ -105,8 +116,11 @@ export function Navigation({
 					{listen.map(link)}
 					<span className="rail-label">Reprodução</span>
 					{playback.map(link)}
-					<span className="rail-label">Estúdio</span>
-					{studio.map(link)}
+					{link(transitions)}
+				</nav>
+				<nav className="rail-integrations" aria-label="Integrações">
+					<span className="rail-label">Integrações</span>
+					{integrations.map(link)}
 				</nav>
 				<nav className="rail-foot" aria-label="Preferências">
 					{link(settings)}
@@ -118,7 +132,7 @@ export function Navigation({
 				<button
 					type="button"
 					aria-haspopup="dialog"
-					className={!listen.some((item) => item.id === page) ? "selected" : ""}
+					className={page !== "playlist" && !listen.some((item) => item.id === page) ? "selected" : ""}
 					onClick={() => more.current?.showModal()}
 				>
 					<DotsThree weight="bold" />
@@ -147,8 +161,12 @@ export function Navigation({
 							<X />
 						</button>
 					</header>
-					<nav aria-label="Outras páginas">
-						{[...playback, ...studio, settings].map(link)}
+					<nav aria-label="Reprodução e ajustes">
+						{[...playback, transitions, settings].map(link)}
+					</nav>
+					<nav aria-labelledby="more-integrations">
+						<h3 id="more-integrations">Integrações</h3>
+						{integrations.map(link)}
 					</nav>
 				</div>
 			</dialog>

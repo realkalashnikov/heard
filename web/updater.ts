@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-export const APP_VERSION = "0.1.0-beta.1";
+export const APP_VERSION = "0.1.0-beta.2";
 const REPO_RELEASES_API =
 	"https://api.github.com/repos/realkalashnikov/heard/releases/latest";
 

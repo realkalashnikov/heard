@@ -12,6 +12,8 @@ import { bestImage, FmCover, type FmImage } from "./fm-cover";
 import { ListeningChart } from "./fm-history";
 import { pauseHistorySync, startHistorySync } from "./fm-sync";
 import { openExternalUrl } from "./external";
+import { PageHeading } from "./browse";
+import { Waveform } from "./icons";
 import { onProfileSync } from "./sync";
 
 function errorText(error: unknown) {
@@ -50,21 +52,27 @@ export function useLastfm(
 		});
 	}, []);
 	useEffect(() => {
-		if (!location.hash.startsWith("#lastfm=")) return;
-		const ticket = location.hash.slice(8);
-		history.replaceState(null, "", location.pathname + location.search);
-		const nonce = sessionStorage.getItem("heard:lastfm-grant");
-		sessionStorage.removeItem("heard:lastfm-grant");
-		if (!nonce || ticket === "cancel") {
-			setMessage("A autorização do Last.fm não foi concluída.");
-			return;
+		function completeAuthorization() {
+			if (!location.hash.startsWith("#lastfm=")) return;
+			const ticket = location.hash.slice(8);
+			history.replaceState(null, "", location.pathname + location.search);
+			const nonce = sessionStorage.getItem("heard:lastfm-grant");
+			sessionStorage.removeItem("heard:lastfm-grant");
+			if (!nonce || ticket === "cancel") {
+				setMessage("A autorização do Last.fm não foi concluída.");
+				return;
+			}
+			void fm<Account>({ action: "web-confirm", ticket, nonce })
+				.then((next) => {
+					remember("lastfm-account", next);
+					setAccount(next);
+					setMessage("");
+				})
+				.catch((error) => setMessage(errorText(error)));
 		}
-		void fm<Account>({ action: "web-confirm", ticket, nonce })
-			.then((next) => {
-				remember("lastfm-account", next);
-				setAccount(next);
-			})
-			.catch((error) => setMessage(errorText(error)));
+		completeAuthorization();
+		window.addEventListener("hashchange", completeAuthorization);
+		return () => window.removeEventListener("hashchange", completeAuthorization);
 	}, []);
 	useEffect(() => {
 		if (!account) return;
@@ -409,10 +417,11 @@ export function LastfmSettings({
 	}
 
 	return (
-		<section aria-label="Last.fm">
-			<div className="fm-head">
-				{account && (
-					<span className="fm-avatar">
+		<section>
+			<PageHeading title="Last.fm" description="Registre o que você ouve e redescubra suas músicas mais tocadas." />
+			<div className="service-surface fm-head">
+				<div className="service-intro">
+					{account ? <span className="fm-avatar">
 						{avatarUrl && avatarUrl !== avatarFailed ? (
 							<img
 								alt={`Avatar de ${account.user}`}
@@ -422,20 +431,13 @@ export function LastfmSettings({
 						) : (
 							account.user[0]?.toUpperCase() || "L"
 						)}
-					</span>
-				)}
-				<div className="fm-identity">
-					<span className="kicker">LAST.FM</span>
-					<h1>
-						{profile?.realname || account?.user || "Last.fm"}
-						{account && (
-							<span className="status-pill online" style={{ marginLeft: 10 }}>
-								<span className="status-dot" /> Conectado
-							</span>
-						)}
-					</h1>
+					</span> : <span className="service-mark" data-service="lastfm"><Waveform /></span>}
+					<div className="fm-identity">
+					<h2>
+						{profile?.realname || account?.user || "Seu histórico de escuta"}
+					</h2>
 					{!account ? (
-						<p>Scrobbles, histórico e rankings da sua conta.</p>
+						<p>Conecte sua conta para registrar as faixas tocadas no Heard e consultar seu perfil.</p>
 					) : (
 						<p className="fm-submeta">
 							<a
@@ -454,16 +456,17 @@ export function LastfmSettings({
 							)}
 						</p>
 					)}
+					</div>
 				</div>
 				{!account ? (
-					available === false || grant ? null : (
+					!available || grant ? null : (
 						<button
 							type="button"
 							className="pill accent"
 							disabled={busy || !available}
 							onClick={connect}
 						>
-							Conectar Last.fm
+							{busy ? "Conectando…" : "Conectar Last.fm"}
 						</button>
 					)
 				) : (
@@ -488,12 +491,11 @@ export function LastfmSettings({
 						</button>
 					</div>
 				)}
-			</div>
-			{!account ? (
-				<>
+				{!account && <div className="fm-connect-state">
+					{available === null && !message && <output className="service-note">Verificando conexão…</output>}
 					{available === false && (
-						<p className="settings-note">
-							A API deste ambiente ainda não recebeu as credenciais do Last.fm.
+						<p className="service-note">
+							A conexão com Last.fm não está configurada neste servidor.
 						</p>
 					)}
 					{(available === false || (available === null && message)) && (
@@ -505,8 +507,9 @@ export function LastfmSettings({
 							Verificar conexão novamente
 						</button>
 					)}
-					{grant && (
-						<div className="connection-actions">
+					{grant && <>
+						<p className="service-note">Autorize no navegador e volte para finalizar.</p>
+						<div className="service-actions">
 							<button
 								type="button"
 								className="pill accent"
@@ -520,7 +523,7 @@ export function LastfmSettings({
 								disabled={busy}
 								onClick={confirm}
 							>
-								Já autorizei
+								{busy ? "Verificando…" : "Já autorizei"}
 							</button>
 							<button
 								type="button"
@@ -531,9 +534,10 @@ export function LastfmSettings({
 								Cancelar
 							</button>
 						</div>
-					)}
-				</>
-			) : (
+					</>}
+				</div>}
+			</div>
+			{account && (
 				<>
 					<nav className="fm-views" aria-label="Seções do Last.fm">
 						{primaryViews.map(([id, name]) => (
@@ -726,12 +730,15 @@ export function LastfmSettings({
 							})}
 						</ol>
 					)}
+					{view !== "user.getInfo" && !message && rows.length === 0 && (
+						<p className="service-note">Ainda não há faixas nesta seção.</p>
+					)}
 				</>
 			)}
 			{(message || integration.message) && (
-				<p className="settings-note" aria-live="polite">
+				<output className="service-note">
 					{message || integration.message}
-				</p>
+				</output>
 			)}
 		</section>
 	);

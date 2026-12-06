@@ -1,13 +1,20 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import defaultModelJson from "../packages/core/src/automix-v3-weights.json";
 import type { Entry } from "../packages/core/src/catalog";
+import {
+	type EdgeAnalysis,
+	EDGE_SECONDS,
+	HZ,
+	matchingGain,
+	phraseMarks,
+	sampleEdge,
+} from "./automix-analysis";
 import { localFile, readPreference, remember } from "./library";
 import { streamUrl } from "./music";
 
 export const MODEL_VERSION = "automix-v3";
-const HZ = 25;
 const BINS = 16;
-const SLICE_SECONDS = 16;
+export const MAX_MIX_CUE = 14;
 const SQRT_2_OVER_PI = Math.sqrt(2 / Math.PI);
 
 export type MixStyle =
@@ -48,6 +55,7 @@ export type TrackFeatures = {
 	chroma: number[];
 	bpm: number;
 	beat_conf: number;
+	edge?: EdgeAnalysis;
 };
 
 export type TrackProfile = {
@@ -55,8 +63,7 @@ export type TrackProfile = {
 	tail: TrackFeatures;
 	headWave: number[];
 	tailWave: number[];
-	headRms: number;
-	tailRms: number;
+	edgeSeconds: number;
 	duration: number;
 };
 
@@ -103,7 +110,7 @@ export type MixPlan = {
 	bpm_b: number;
 	beat_ms: number;
 	bpm_match: boolean;
-	gain_b?: number;
+	gain_b: number;
 	confidence: number;
 	style_scores: number[];
 	seq: number[][];
@@ -132,24 +139,6 @@ const inFlight = new Map<string, Promise<TrackProfile | null>>();
 
 function yieldMain(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function sliceMonoAndRms(
-	decoded: AudioBuffer,
-	start: number,
-	len: number,
-): { wav: Float32Array; rms: number } {
-	const ch0 = decoded.getChannelData(0);
-	const ch1 = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : null;
-	const wav = new Float32Array(len);
-	let sumSq = 0;
-	for (let i = 0; i < len; i++) {
-		const idx = start + i;
-		const s = ch1 ? 0.5 * (ch0[idx] + ch1[idx]) : ch0[idx];
-		wav[i] = s;
-		sumSq += s * s;
-	}
-	return { wav, rms: Math.sqrt(sumSq / Math.max(1, len) + 1e-10) };
 }
 
 function isFiniteArr(v: unknown, len: number): v is number[] {
@@ -404,12 +393,11 @@ export function extractTrackFeatures(
 
 function extractWaveform(wav: Float32Array, bars = 180): number[] {
 	if (!wav.length) return new Array<number>(bars).fill(0);
-	const step = Math.max(1, Math.floor(wav.length / bars));
 	const out = new Array<number>(bars);
 	let peak = 1e-4;
 	for (let i = 0; i < bars; i++) {
-		const start = Math.min(wav.length - 1, i * step);
-		const end = Math.min(wav.length, start + step);
+		const start = Math.floor(i * wav.length / bars);
+		const end = Math.max(start + 1, Math.floor((i + 1) * wav.length / bars));
 		let sum = 0;
 		for (let j = start; j < end; j++) sum += wav[j] * wav[j];
 		const val = Math.sqrt(sum / Math.max(1, end - start));
@@ -445,13 +433,13 @@ function resampleSlice(arr: number[], startF: number, endF: number): number[] {
 	return out;
 }
 
-export function buildCandidateInputs(
+function candidateFrames(
 	featA: TrackFeatures,
 	featB: TrackFeatures,
 	cueOutEnd: number,
 	cueIn: number,
 	overlap: number,
-): { seq: number[][]; glob: number[] } {
+) {
 	const na = featA.rms.length;
 	const nb = featB.rms.length;
 	const ovF = Math.max(4, Math.round(overlap * HZ));
@@ -462,6 +450,24 @@ export function buildCandidateInputs(
 	const aStart = Math.max(0, aEnd - ovF);
 	const bStart = Math.min(Math.max(0, nb - ovF), ciF);
 	const bEnd = Math.min(nb, bStart + ovF);
+	return { aStart, aEnd, bStart, bEnd };
+}
+
+export function candidateGain(
+	tail: TrackFeatures, head: TrackFeatures, cueOut: number, cueIn: number, seconds: number,
+) {
+	const { aStart, aEnd, bStart, bEnd } = candidateFrames(tail, head, cueOut, cueIn, seconds);
+	return matchingGain(tail.edge, head.edge, aStart, aEnd, bStart, bEnd);
+}
+
+export function buildCandidateInputs(
+	featA: TrackFeatures,
+	featB: TrackFeatures,
+	cueOutEnd: number,
+	cueIn: number,
+	overlap: number,
+): { seq: number[][]; glob: number[] } {
+	const { aStart, aEnd, bStart, bEnd } = candidateFrames(featA, featB, cueOutEnd, cueIn, overlap);
 
 	const seqA = [
 		resampleSlice(featA.rms, aStart, aEnd),
@@ -705,30 +711,21 @@ export function camelotCompatibility(chromaA: number[], chromaB: number[]): numb
 	return 0.18; // Tonal clash — prefer echo/reverb/filter transition
 }
 
-function snapCueToOnset(
-	onset: number[],
-	baseSec: number,
-	fromTail: boolean,
-	beatSec: number,
-	maxSec: number,
-): number {
-	if (onset.length < HZ) return baseSec;
-	const halfBeatF = Math.max(2, Math.round(beatSec * 0.45 * HZ));
-	const centerF = fromTail
-		? Math.max(0, onset.length - 1 - Math.round(baseSec * HZ))
-		: Math.min(onset.length - 1, Math.round(baseSec * HZ));
-	const lo = Math.max(0, centerF - halfBeatF);
-	const hi = Math.min(onset.length - 1, centerF + halfBeatF);
-	let bestF = centerF;
-	let bestVal = onset[centerF] ?? 0;
-	for (let f = lo; f <= hi; f++) {
-		if ((onset[f] ?? 0) > bestVal) {
-			bestVal = onset[f] ?? 0;
-			bestF = f;
-		}
-	}
-	const snapped = fromTail ? (onset.length - 1 - bestF) / HZ : bestF / HZ;
-	return clamp(Math.round(snapped * 20) / 20, 0, maxSec);
+function cueOptions(track: TrackFeatures, overlap: number, outgoing: boolean) {
+	const duration = track.edge?.seconds ?? track.rms.length / HZ;
+	const limit = Math.max(0, Math.min(MAX_MIX_CUE, duration - overlap));
+	const quiet = outgoing ? detectTrailingQuietSec(track.rms) : detectLeadingQuietSec(track.rms);
+	const offset = outgoing ? 2 : 1.5;
+	const options = [0, offset, 2 * offset].map((step) => ({
+		cue: Math.min(limit, quiet + step),
+		strength: 0,
+	}));
+	const phrases = (track.edge?.phrases ?? [])
+		.map(({ at, strength }) => ({ cue: outgoing ? duration - overlap - at : at, strength }))
+		.filter(({ cue }) => cue >= 0 && cue <= limit)
+		.sort((a, b) => b.strength - a.strength);
+	if (phrases[0]) options.push(phrases[0]);
+	return options;
 }
 
 export function planMixLocal(
@@ -737,24 +734,15 @@ export function planMixLocal(
 	model?: AutomixModel | null,
 ): MixPlan {
 	const active = model ?? currentModel() ?? DEFAULT_MODEL;
-	const quietOut = detectTrailingQuietSec(tail.rms);
-	const quietIn = detectLeadingQuietSec(head.rms);
 	const bpmA = clamp(tail.bpm, 65, 185);
 	const bpmB = clamp(head.bpm, 65, 185);
 	const beatSec = clamp(60 / bpmA, 0.32, 0.95);
 	const harmonicCompat = camelotCompatibility(tail.chroma, head.chroma);
 
-	const cueOutOpts = Array.from(new Set([quietOut, quietOut + 2, quietOut + 4]));
-	const cueInOpts = Array.from(new Set([quietIn, quietIn + 1.5, quietIn + 3]));
-	// Beat-quantized overlap candidates (8, 12, 16 beats clamped to 4.5..10s) alongside standard anchors
-	const overlapOpts = Array.from(
-		new Set([
-			clamp(Math.round(beatSec * 8 * 10) / 10, 4.5, 9),
-			clamp(Math.round(beatSec * 12 * 10) / 10, 5.5, 9.5),
-			clamp(Math.round(beatSec * 16 * 10) / 10, 6.5, 10),
-			7,
-		]),
-	);
+	const available = Math.min(tail.rms.length, head.rms.length) / HZ;
+	const overlapOpts = [8, 12, 16].map((beats) => Math.round(beatSec * beats * 100) / 100)
+		.filter((seconds) => seconds >= 2.5 && seconds <= Math.min(10, available));
+	overlapOpts.push(Math.min(7, available));
 
 	let bestScore = Number.NEGATIVE_INFINITY;
 	let bestStyle: MixStyle = "clean";
@@ -765,9 +753,9 @@ export function planMixLocal(
 	let bestSeq: number[][] = [];
 	let bestGlob: number[] = [];
 
-	for (const cueOut of cueOutOpts) {
-		for (const cueIn of cueInOpts) {
-			for (const overlap of overlapOpts) {
+	for (const overlap of overlapOpts) {
+		for (const { cue: cueOut, strength: phraseA } of cueOptions(tail, overlap, true)) {
+			for (const { cue: cueIn, strength: phraseB } of cueOptions(head, overlap, false)) {
 				const { seq, glob } = buildCandidateInputs(
 					tail,
 					head,
@@ -779,7 +767,12 @@ export function planMixLocal(
 				const bpmGap = glob[2] ?? 0;
 				const onsetAlign = glob[4] ?? 0;
 				const bassClash = glob[7] ?? 0;
-				const midClash = glob[8] ?? 0;
+				const { aStart, aEnd, bStart, bEnd } = candidateFrames(tail, head, cueOut, cueIn, overlap);
+				const vocalA = tail.edge && resampleSlice(tail.edge.vocal, aStart, aEnd);
+				const vocalB = head.edge && resampleSlice(head.edge.vocal, bStart, bEnd);
+				const vocalClash = vocalA && vocalB
+					? vocalA.reduce((sum, vocal, index) => sum + vocal * vocalB[index], 0) / BINS
+					: glob[8];
 
 				// Musical intelligence layer: Camelot harmony + vocal-band clash avoidance + rhythmic lock
 				const adjusted = probs.slice(0, 7);
@@ -792,7 +785,7 @@ export function planMixLocal(
 					adjusted[5] += 0.08; // reverb_wash
 					adjusted[2] += 0.06; // lowpass_sweep
 				}
-				if (midClash > 0.36) {
+				if (vocalClash > 0.36) {
 					adjusted[0] -= 0.1;
 					adjusted[1] -= 0.05;
 					adjusted[4] += 0.08; // echo_out clears outgoing vocals
@@ -810,12 +803,12 @@ export function planMixLocal(
 						topIdx = i;
 					}
 				}
-				const vocalPenalty = midClash > 0.38 && overlap > 7.5 ? 0.06 : 0;
 				const combined =
-					0.62 * clamp(topProb, 0, 1) +
-					0.32 * probs[7] +
+					0.56 * clamp(topProb, 0, 1) +
+					0.29 * probs[7] +
 					0.06 * harmonicCompat -
-					vocalPenalty;
+					0.13 * vocalClash * (overlap / 10) +
+					0.1 * (0.6 * phraseA + 0.4 * phraseB);
 				if (combined > bestScore) {
 					bestScore = combined;
 					bestStyle = MIX_STYLES[topIdx];
@@ -830,26 +823,17 @@ export function planMixLocal(
 		}
 	}
 
-	// Phase-lock cues to nearest strong onset transient when rhythm confidence is clear
-	const lockedCueOut =
-		tail.beat_conf >= 0.22
-			? snapCueToOnset(tail.onset, bestCueOut, true, beatSec, 7)
-			: bestCueOut;
-	const lockedCueIn =
-		head.beat_conf >= 0.22
-			? snapCueToOnset(head.onset, bestCueIn, false, beatSec, 5)
-			: bestCueIn;
-
 	const bpmGap = bestGlob[2] ?? 0;
 	return {
-		seconds: Math.round(bestOverlap * 10) / 10,
-		cue_out: lockedCueOut,
-		cue_in: lockedCueIn,
+		seconds: bestOverlap,
+		cue_out: bestCueOut,
+		cue_in: bestCueIn,
 		style: bestStyle,
 		bpm_a: bpmA,
 		bpm_b: bpmB,
 		beat_ms: clamp(60_000 / bpmA, 320, 950),
-		bpm_match: bestProbs[8] >= 0.5 && bpmGap <= 0.095,
+		bpm_match: bestProbs[8] >= 0.5 && bpmGap <= 0.095 && Math.min(tail.beat_conf, head.beat_conf) >= 0.18,
+		gain_b: candidateGain(tail, head, bestCueOut, bestCueIn, bestOverlap),
 		confidence: clamp(bestScore, 0, 1),
 		style_scores: bestProbs.slice(0, 7),
 		seq: bestSeq,
@@ -858,9 +842,14 @@ export function planMixLocal(
 }
 
 export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
-	const cached = profiles.get(entry.id);
-	if (cached) return cached;
-	const existing = inFlight.get(entry.id);
+	const key = `${entry.source}:${entry.id}`;
+	const cached = profiles.get(key);
+	if (cached) {
+		profiles.delete(key);
+		profiles.set(key, cached);
+		return cached;
+	}
+	const existing = inFlight.get(key);
 	if (existing) return existing;
 	if (typeof OfflineAudioContext === "undefined") return null;
 
@@ -892,29 +881,28 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 		const decoded = await ctx.decodeAudioData(rawBuf);
 		const sr = decoded.sampleRate;
 		const totalLen = decoded.length;
-		const sliceLen = Math.min(totalLen, Math.floor(SLICE_SECONDS * sr));
+		const sliceLen = Math.min(totalLen, Math.floor(EDGE_SECONDS * sr));
 		if (sliceLen < sr * 3) return null;
 
+		const analyzeEdge = (start: number, side: "head" | "tail") => {
+			const { wav, edge } = sampleEdge(decoded, start, sliceLen);
+			const normalized = normalizeLoudness(wav);
+			const features = extractTrackFeatures(normalized, sr, side);
+			edge.phrases = phraseMarks(features, edge.vocal);
+			return { features: { ...features, edge }, wave: extractWaveform(normalized) };
+		};
 		await yieldMain();
-		const headRaw = sliceMonoAndRms(decoded, 0, sliceLen);
-		const headNorm = normalizeLoudness(headRaw.wav);
-		const head = extractTrackFeatures(headNorm, sr, "head");
-		const headWave = extractWaveform(headNorm);
+		const head = analyzeEdge(0, "head");
 
 		await yieldMain();
-		const tailStart = Math.max(0, totalLen - sliceLen);
-		const tailRaw = sliceMonoAndRms(decoded, tailStart, sliceLen);
-		const tailNorm = normalizeLoudness(tailRaw.wav);
-		const tail = extractTrackFeatures(tailNorm, sr, "tail");
-		const tailWave = extractWaveform(tailNorm);
+		const tail = analyzeEdge(totalLen - sliceLen, "tail");
 
 		const profile: TrackProfile = {
-			head,
-			tail,
-			headWave,
-			tailWave,
-			headRms: headRaw.rms,
-			tailRms: tailRaw.rms,
+			head: head.features,
+			tail: tail.features,
+			headWave: head.wave,
+			tailWave: tail.wave,
+			edgeSeconds: sliceLen / sr,
 			duration: decoded.duration,
 		};
 
@@ -922,13 +910,13 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 			const oldest = profiles.keys().next().value;
 			if (oldest) profiles.delete(oldest);
 		}
-		profiles.set(entry.id, profile);
+		profiles.set(key, profile);
 		return profile;
 	})().finally(() => {
-		inFlight.delete(entry.id);
+		inFlight.delete(key);
 	});
 
-	inFlight.set(entry.id, job);
+	inFlight.set(key, job);
 	return job;
 }
 
@@ -973,14 +961,9 @@ export async function planMix(a: Entry, b: Entry): Promise<HeardMix | null> {
 				tail: outgoing.tail,
 				head: incoming.head,
 				model,
-			})
+			}).catch(() => planMixLocal(outgoing.tail, incoming.head, model))
 		: planMixLocal(outgoing.tail, incoming.head, model);
-	const gainB = clamp(
-		outgoing.tailRms / Math.max(incoming.headRms, 0.015),
-		0.78,
-		1.25,
-	);
-	return { ...plan, gain_b: gainB, group: pairGroupHash(a.id, b.id) };
+	return { ...plan, group: pairGroupHash(a.id, b.id) };
 }
 
 export async function recordMixVote(vote: MixVote): Promise<boolean> {

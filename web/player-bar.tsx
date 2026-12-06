@@ -3,7 +3,7 @@ import {
 	SpeakerHigh,
 	SpeakerSlash,
 	SpinnerGap,
-} from "@phosphor-icons/react";
+} from "./icons";
 import type { CSSProperties } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import { Art } from "./music";
@@ -59,7 +59,7 @@ export function PlayerBar({
 				type="button"
 				className="current"
 				onClick={onOpenStage}
-				aria-label="Abrir player em tela cheia"
+				aria-label={`Abrir Tocando agora: ${track.title}`}
 			>
 				<Art entry={track} />
 				<span className="names">
@@ -85,6 +85,7 @@ export function PlayerBar({
 						type="button"
 						className="play-button"
 						aria-label={playing ? "Pausar" : "Reproduzir"}
+						aria-busy={loadingAudio}
 						disabled={!queueCount}
 						onClick={onTogglePlay}
 					>
@@ -106,7 +107,7 @@ export function PlayerBar({
 						<TransportGlyph name="next" />
 					</button>
 				</div>
-				<label className="timeline bar-progress">
+				<div className="timeline bar-progress">
 					<span>{clock(position)}</span>
 					<input
 						type="range"
@@ -118,11 +119,12 @@ export function PlayerBar({
 						}
 						min="0"
 						max={duration || 1}
+						step="any"
 						value={Math.min(position, duration || 1)}
 						onChange={(e) => onSeek(Number(e.target.value))}
 					/>
 					<span>{clock(duration)}</span>
-				</label>
+				</div>
 			</div>
 
 			<div className="bar-right">
@@ -143,7 +145,7 @@ export function PlayerBar({
 				>
 					<ListBullets weight="bold" />
 				</button>
-				<label className="volume">
+				<div className="volume">
 					<button
 						type="button"
 						className="icon"
@@ -165,7 +167,7 @@ export function PlayerBar({
 						value={effectiveVolume}
 						onChange={(e) => onChangeVolume(Number(e.target.value))}
 					/>
-				</label>
+				</div>
 			</div>
 		</section>
 	);

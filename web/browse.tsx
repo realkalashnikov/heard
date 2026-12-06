@@ -5,11 +5,13 @@ import {
 	Heart,
 	type Icon,
 	MagnifyingGlass,
+	Playlist,
 	Queue,
 	Quotes,
-} from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+} from "./icons";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
+import type { ImportedPlaylist } from "./library";
 import { type Actions, Art, Rows } from "./music";
 
 export function PageHeading({
@@ -54,14 +56,14 @@ export function EmptyState({
 }
 
 const genres = [
-	["MPB", "mpb"],
-	["Funk", "funk"],
-	["Pop", "pop"],
-	["Hip-Hop / Rap", "rap"],
-	["Sertanejo", "sertanejo"],
-	["Eletrônica", "eletronica"],
-	["Rock", "rock"],
-	["R&B", "rnb"],
+	["MPB", "mpb", "MPB"],
+	["Funk", "funk", "Funk brasileiro"],
+	["Pop", "pop", "Pop"],
+	["Hip-Hop / Rap", "rap", "Hip Hop Rap"],
+	["Sertanejo", "sertanejo", "Sertanejo"],
+	["Eletrônica", "eletronica", "Música eletrônica"],
+	["Rock", "rock", "Rock"],
+	["R&B", "rnb", "R&B"],
 ] as const;
 
 export function BrowseGenres({
@@ -75,12 +77,12 @@ export function BrowseGenres({
 				Explorar categorias
 			</h2>
 			<div className="genre-grid">
-				{genres.map(([name, id]) => (
+				{genres.map(([name, id, term]) => (
 					<button
 						type="button"
 						key={id}
 						data-genre={id}
-						onClick={() => onSearch(name)}
+						onClick={() => onSearch(term)}
 					>
 						<span>{name}</span>
 					</button>
@@ -90,26 +92,51 @@ export function BrowseGenres({
 	);
 }
 
+const libraryOrder = {
+	recent: "Adição recente",
+	title: "Título",
+	artist: "Artista",
+} as const;
+const libraryCollator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
+function searchable(text: string) {
+	return text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
+}
+
 export function LibraryView({
 	saved,
 	locals,
+	playlists,
 	actions,
 	local,
 	setLocal,
 	onImport,
 	onSearch,
+	onImportPlaylist,
+	onOpenPlaylist,
 }: {
 	saved: Entry[];
 	locals: Entry[];
+	playlists: ImportedPlaylist[];
 	actions: Actions;
 	local: boolean;
 	setLocal: (value: boolean) => void;
 	onImport: () => void;
 	onSearch: () => void;
+	onImportPlaylist: () => void;
+	onOpenPlaylist: (playlist: ImportedPlaylist) => void;
 }) {
-	const entries = local
-		? locals
-		: saved.map((entry) => locals.find((item) => item.id === entry.id) ?? entry);
+	const entries = local ? locals : saved;
+	const [filter, setFilter] = useState("");
+	const [order, setOrder] = useState<keyof typeof libraryOrder>("recent");
+	const visible = useMemo(() => {
+		const term = searchable(filter.trim());
+		const matching = term
+			? entries.filter((entry) => searchable([entry.title, entry.artist, entry.album].filter(Boolean).join(" ")).includes(term))
+			: entries;
+		if (order === "recent") return matching;
+		return [...matching].sort((a, b) => libraryCollator.compare(a[order], b[order]) || libraryCollator.compare(a.title, b.title));
+	}, [entries, filter, order]);
 	return (
 		<>
 			<PageHeading title="Biblioteca">
@@ -133,7 +160,7 @@ export function LibraryView({
 						type="button"
 						key={name}
 						aria-pressed={local === isLocal}
-						onClick={() => setLocal(isLocal)}
+						onClick={() => { if (local !== isLocal) setFilter(""); setLocal(isLocal); }}
 					>
 						<span className="collection-art" data-local={isLocal}>
 							{items[0]?.cover ? (
@@ -151,19 +178,41 @@ export function LibraryView({
 					</button>
 				))}
 			</fieldset>
+			<section className="library-playlists" aria-labelledby="library-playlists">
+				<div className="section-heading">
+					<h2 id="library-playlists">Playlists</h2>
+					<button type="button" className="text-link" onClick={onImportPlaylist}>Importar do Spotify</button>
+				</div>
+				{playlists.length ? <ul className="songs">{playlists.map((playlist) => (
+					<li key={playlist.id}>
+						<button type="button" className="song-link" onClick={() => onOpenPlaylist(playlist)}>
+							{playlist.entries[0]?.cover ? <Art entry={playlist.entries[0]} /> : <span className="artwork"><Playlist /></span>}
+							<span className="names"><b>{playlist.title}</b><small>{playlist.entries.length} {playlist.entries.length === 1 ? "faixa" : "faixas"}</small></span>
+						</button>
+					</li>))}</ul> : <p className="service-note">As playlists que você importar aparecem aqui.</p>}
+			</section>
 			{entries.length > 0 ? (
 				<>
-					<h2 className="list-title">
-						{local ? "Arquivos de áudio" : "Músicas favoritas"}
-					</h2>
-					<Rows entries={entries} actions={actions} />
+					<div className="section-heading library-heading">
+						<h2>{local ? "Arquivos de áudio" : "Músicas favoritas"}</h2>
+						<output className="queue-count">{visible.length} {visible.length === 1 ? "faixa" : "faixas"}</output>
+					</div>
+					<div className="library-tools">
+						<label className="catalog-search"><MagnifyingGlass /><input type="search" aria-label="Filtrar coleção" placeholder="Filtrar por título, artista ou álbum" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+						<label className="library-sort"><span>Ordenar por</span><select className="select-field" value={order} onChange={(event) => setOrder(event.target.value as typeof order)}>
+							{Object.entries(libraryOrder).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+						</select></label>
+					</div>
+					{visible.length ? <Rows entries={visible} actions={actions} /> : <EmptyState icon={MagnifyingGlass} title="Nenhuma faixa nessa coleção" description="Tente um título, artista ou álbum diferente.">
+						<button type="button" className="text-link" onClick={() => setFilter("")}>Limpar filtro</button>
+					</EmptyState>}
 				</>
 			) : local ? (
 				<EmptyState
 					icon={Headphones}
 					title="Sua música, neste dispositivo"
 					description="Importe seus arquivos de áudio. Eles ficam apenas neste dispositivo."
-				/>
+				><button type="button" className="text-link" onClick={onImport}><FolderSimple /> Importar áudio</button></EmptyState>
 			) : (
 				<EmptyState
 					icon={Books}

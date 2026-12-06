@@ -49,19 +49,59 @@ export function remember(key: string, value: unknown) {
 }
 
 type Recording = { entry: Entry; file: File; artwork?: Blob };
+export type ImportedPlaylist = { id: string; title: string; entries: Entry[]; importedAt: number };
 let connection: Promise<IDBDatabase> | undefined;
 function database() {
 	connection ??= new Promise<IDBDatabase>((resolve, reject) => {
-		const open = indexedDB.open("heard-library", 1);
-		open.onupgradeneeded = () =>
-			open.result.createObjectStore("recordings", { keyPath: "entry.id" });
-		open.onsuccess = () => resolve(open.result);
+		const open = indexedDB.open("heard-library", 2);
+		let blocked = false;
+		open.onupgradeneeded = ({ oldVersion }) => {
+			if (oldVersion < 1) open.result.createObjectStore("recordings", { keyPath: "entry.id" });
+			open.result.createObjectStore("playlists", { keyPath: "id" });
+		};
+		open.onblocked = () => {
+			blocked = true;
+			reject(new Error("Feche as outras abas do Heard e tente novamente."));
+		};
+		open.onsuccess = () => {
+			const db = open.result;
+			if (blocked) {
+				db.close();
+				return;
+			}
+			db.onversionchange = db.onclose = () => {
+				db.close();
+				connection = undefined;
+			};
+			resolve(db);
+		};
 		open.onerror = () => reject(open.error);
 	}).catch((error) => {
 		connection = undefined;
 		throw error;
 	});
 	return connection;
+}
+
+export async function importedPlaylists(): Promise<ImportedPlaylist[]> {
+	const db = await database();
+	return new Promise((resolve, reject) => {
+		const request = db.transaction("playlists").objectStore("playlists").getAll();
+		request.onsuccess = () => resolve(request.result.sort((a, b) => b.importedAt - a.importedAt));
+		request.onerror = () => reject(request.error);
+	});
+}
+
+export async function writePlaylist(playlist: ImportedPlaylist | string) {
+	const db = await database();
+	return new Promise<void>((resolve, reject) => {
+		const tx = db.transaction("playlists", "readwrite");
+		const store = tx.objectStore("playlists");
+		if (typeof playlist === "string") store.delete(playlist);
+		else store.put(playlist);
+		tx.oncomplete = () => resolve();
+		tx.onabort = () => reject(tx.error);
+	});
 }
 const covers = new Map<string, string>();
 function withCover({ entry, artwork }: Recording) {

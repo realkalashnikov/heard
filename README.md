@@ -21,7 +21,8 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 - **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.
 - **Letras sincronizadas + Karaokê**: prefere tempos por palavra, depois por linha e texto simples via YouTube, Musixmatch desktop, Deezer e LRCLIB — sem chave pessoal. Inclui tradução primária e secundária, romanização, modo foco e atenuador vocal Mid-Side em tempo real.
 - **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.
-- **Integrações nativas**:
+- **Integrações**:
+  - **[Spotify](docs/integracoes.md#spotify)**: importe playlists dos Dados da conta para a Biblioteca, preservando ordem e duplicatas.
   - **[Last.fm](docs/integracoes.md)**: scrobbles, histórico, perfil, curtidas, rankings e gráficos.
   - **[Discord Rich Presence](docs/presenca-e-controles.md)**: presença nativa no Windows via Discord Social SDK (OAuth2 PKCE) com atividades configuráveis (Ouvindo música, Karaokê, Transition Studio, Last.fm e mais) e controles de mídia do sistema.
 - **Windows 11 translúcido e sync local**: janela sem bordas com DWM Mica/Acrylic e sincronização de preferências entre navegador local e app Windows.
@@ -48,7 +49,7 @@ bun run build
 
 Consulte [integrações e controles do sistema](docs/presenca-e-controles.md) e `.env.example`.
 
-- **Windows**: o Application ID do Discord pode ser ajustado em **Ajustes → Contas → Discord** ou via `VITE_DISCORD_APPLICATION_ID`. Com `DISCORD_SOCIAL_SDK_ROOT` configurado:
+- **Windows**: o Application ID do Discord pode ser ajustado na página **Discord** ou via `VITE_DISCORD_APPLICATION_ID`. Com `DISCORD_SOCIAL_SDK_ROOT` configurado:
   - Instalador NSIS: `bunx tauri build --bundles nsis`
   - Executável portátil: `bunx tauri build --no-bundle` (`src-tauri/target/release/heard.exe`)
 - **Android**: `bunx tauri android build --debug --apk --target aarch64 --ci` gera `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk` (APK de depuração arm64; exige `ANDROID_HOME`/NDK e testes em dispositivo físico).

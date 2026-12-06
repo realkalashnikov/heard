@@ -8,11 +8,14 @@ import {
 	DISCORD_SCOPE_META,
 	type DiscordScopes,
 } from "../packages/discord/src/presence";
+import { PageHeading } from "./browse";
+import { Conversation } from "./icons";
 import { readPreference, remember } from "./library";
 import type { TransportEvent } from "./playback";
 import { onProfileSync } from "./sync";
 
-const windows = isTauri() && /Windows/i.test(navigator.userAgent);
+const native = isTauri();
+const android = native && /Android/i.test(navigator.userAgent);
 const bundledId =
 	import.meta.env.VITE_DISCORD_APPLICATION_ID ?? "1576246594586804347";
 const validId = (id: string) => /^\d{17,20}$/.test(id);
@@ -24,6 +27,7 @@ export type DiscordUser = {
 };
 
 type DiscordStatus = {
+	available?: boolean;
 	connected: boolean;
 	message: string;
 	error?: string | null;
@@ -54,6 +58,7 @@ export function useDiscord(
 		...DEFAULT_DISCORD_SCOPES,
 		...readPreference<Partial<DiscordScopes>>("discord-scopes", {}),
 	}));
+	const [available, setAvailable] = useState(native);
 	const [connected, setConnected] = useState(false);
 	const [user, setUser] = useState<DiscordUser | null>(null);
 	const [message, setMessage] = useState("");
@@ -84,7 +89,7 @@ export function useDiscord(
 	const { page, karaokeActive, lastfmUser, queueCount, detailTitle } = hints;
 
 	useEffect(() => {
-		if (!windows) return;
+		if (!native || !available) return;
 		if (!enabled && request.id === 0) return;
 		if (enabled && !validId(id)) return;
 		const playing = Boolean(key && track && state.status === "playing");
@@ -156,6 +161,7 @@ export function useDiscord(
 				}
 			});
 	}, [
+		available,
 		id,
 		enabled,
 		scopes,
@@ -171,7 +177,8 @@ export function useDiscord(
 	]);
 
 	useEffect(() => {
-		if (!windows || !enabled) {
+		if (!native) {
+			setAvailable(false);
 			setConnected(false);
 			setUser(null);
 			return;
@@ -181,10 +188,12 @@ export function useDiscord(
 			try {
 				const status = await invoke<DiscordStatus>("discord_status");
 				if (!active) return;
+				const isAvailable = status.available !== false;
+				setAvailable(isAvailable);
 				setConnected(status.connected);
 				setFailed(Boolean(status.error));
 				setUser(status.user ?? null);
-				if (status.error || status.message) {
+				if (!isAvailable || status.error || (enabled && status.message)) {
 					setMessage(status.error || status.message);
 				}
 			} catch {
@@ -192,6 +201,13 @@ export function useDiscord(
 			}
 		};
 		void poll();
+		if (!enabled) {
+			setConnected(false);
+			setUser(null);
+			return () => {
+				active = false;
+			};
+		}
 		const timer = window.setInterval(poll, 1500);
 		return () => {
 			active = false;
@@ -227,6 +243,7 @@ export function useDiscord(
 	return {
 		id,
 		enabled,
+		available,
 		connected,
 		user,
 		scopes,
@@ -250,50 +267,32 @@ export function DiscordSettings({
 	presence: ReturnType<typeof useDiscord>;
 }) {
 	const [id, setId] = useState(presence.id);
+	const [showId, setShowId] = useState(false);
 	useEffect(() => setId(presence.id), [presence.id]);
-	const activeCount = Object.values(presence.scopes).filter(Boolean).length;
+	const activeSdk = native && presence.available;
+	const connecting = activeSdk && presence.enabled && !presence.connected && !presence.failed;
+	const status = presence.connected ? "Conectado" : connecting ? "Conectando…" : activeSdk ? "Desconectado" : "Indisponível";
 
 	return (
-		<section className="settings-card">
-			<div className="account-head">
-				<div className="account-identity">
-					{presence.user?.avatar && (
-						<img
-							className="account-avatar"
-							src={presence.user.avatar}
-							alt=""
-						/>
-					)}
+		<div className="service-page discord-page">
+			<PageHeading title="Discord" description="Escolha o que aparece no seu perfil enquanto usa o Heard." />
+			<section className="service-surface" aria-labelledby="discord-account">
+				<div className="service-intro">
+					{presence.user?.avatar ? <img className="fm-avatar" src={presence.user.avatar} alt="" />
+						: <span className="service-mark" data-service="discord"><Conversation /></span>}
 					<div>
-						<div className="account-title-row">
-							<h3>Discord</h3>
-							<span
-								className={`status-pill ${presence.connected ? "is-live" : ""}`}
-							>
-								<span className="status-dot" aria-hidden="true" />
-								{presence.connected
-									? presence.user?.username
-										? `@${presence.user.username}`
-										: "Conectado"
-									: windows
-										? presence.enabled
-											? presence.failed ? "Não conectado" : "Conectando…"
-											: "Desconectado"
-										: "App Windows"}
-							</span>
-						</div>
-						<p className="account-sub">
-							{presence.connected && presence.user?.display_name
-								? presence.user.display_name
-								: presence.message ||
-									(windows
-										? "Rich Presence no seu perfil."
-										: "Ativo no app Windows; opções sincronizadas.")}
-						</p>
+						<h2 id="discord-account">{presence.user?.display_name || "Rich Presence"}</h2>
+						<p>{presence.user?.username ? `@${presence.user.username}` : activeSdk
+							? "Vincule sua conta para compartilhar sua atividade."
+							: native ? "Esta versão do Heard não inclui o Discord Social SDK."
+								: "Conecte pelo aplicativo Heard instalado no seu dispositivo."}</p>
 					</div>
 				</div>
-				{windows && (
-					<div className="connection-actions">
+				<output className="service-note" data-connected={presence.connected}>
+					<strong>{status}</strong>{activeSdk && presence.message && <> · {presence.message}</>}
+				</output>
+				{activeSdk && (
+					<div className="service-actions">
 						{!presence.enabled ? (
 							<button
 								type="button"
@@ -301,13 +300,14 @@ export function DiscordSettings({
 								disabled={!validId(id)}
 								onClick={() => presence.configure(id.trim(), true)}
 							>
-								Conectar
+								Conectar Discord
 							</button>
 						) : (
 							<>
 								<button
 									type="button"
-									className="pill"
+									className={presence.failed ? "pill accent" : "pill"}
+									disabled={connecting}
 									onClick={presence.reauthorize}
 								>
 									Autorizar novamente
@@ -323,38 +323,41 @@ export function DiscordSettings({
 						)}
 					</div>
 				)}
-			</div>
+			</section>
 
-			<details className="settings-advanced" open={windows && presence.enabled}>
-				<summary>
-					Atividades ({activeCount}/{DISCORD_SCOPE_META.length})
-				</summary>
-				{DISCORD_SCOPE_META.map((item) => (
-					<label className="setting" key={item.key}>
-						<span>{item.label}</span>
-						<input
-							type="checkbox"
-							className="switch"
-							checked={presence.scopes[item.key]}
-							onChange={() => presence.toggleScope(item.key)}
-						/>
-					</label>
-				))}
-			</details>
+			<section className="service-section" aria-labelledby="discord-activity">
+				<h2 id="discord-activity">Mostrar no perfil</h2>
+				<p className="service-note">Suas escolhas se aplicam quando a conta está conectada.</p>
+				<div className="service-list">
+					{DISCORD_SCOPE_META.map((item) => (
+						<label className="setting" key={item.key}>
+							<span>{item.label}</span>
+							<input type="checkbox" className="switch" role="switch" aria-checked={presence.scopes[item.key]}
+								checked={presence.scopes[item.key]}
+								onChange={() => presence.toggleScope(item.key)} />
+						</label>
+					))}
+				</div>
+			</section>
 
-			{windows && (
-				<details className="settings-advanced">
-					<summary>Application ID</summary>
-					<form
-						className="connection-actions"
+			{activeSdk && (
+				<section className="service-section">
+					<button type="button" className="text-link" aria-expanded={showId} aria-controls="discord-application" onClick={() => setShowId(!showId)}>
+						{showId ? "Ocultar opções avançadas" : "Opções avançadas"}
+					</button>
+					<div id="discord-application" hidden={!showId}>
+						<form
+						className="service-fields"
 						onSubmit={(event) => {
 							event.preventDefault();
-							presence.configure(id.trim(), true);
+							if (!connecting && validId(id)) presence.configure(id.trim(), true);
 						}}
 					>
+						<label htmlFor="discord-id">Discord Application ID</label>
+						<div className="service-input-row">
 						<input
+							id="discord-id"
 							className="field"
-							aria-label="Discord Application ID"
 							inputMode="numeric"
 							pattern="[0-9]{17,20}"
 							required
@@ -365,13 +368,22 @@ export function DiscordSettings({
 						<button
 							type="submit"
 							className="pill"
-							disabled={!validId(id)}
+							disabled={!validId(id) || connecting}
 						>
-							Aplicar
+							Aplicar e autorizar
 						</button>
+						</div>
 					</form>
-				</details>
+					{android && (
+						<p className="service-note">
+							No Android, o retorno OAuth2 usa o esquema{" "}
+							<code>discord-{bundledId}:/authorize/callback</code> registrado no
+							manifesto.
+						</p>
+					)}
+					</div>
+				</section>
 			)}
-		</section>
+		</div>
 	);
 }

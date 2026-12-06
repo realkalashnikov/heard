@@ -371,12 +371,12 @@
 	width: 60px;
 	height: 60px;
 	border-radius: 50%;
-	background: rgba(255, 255, 255, 0.12);
+	background: transparent;
 	color: #ffffff;
 }
 
 .now-play-button:hover:not(:disabled) {
-	background: rgba(255, 255, 255, 0.2);
+	background: rgba(255, 255, 255, 0.12);
 }
 
 .now-play-button svg {
@@ -901,7 +901,7 @@ button.lyric-line:hover {
 	border-bottom: 0;
 }
 
-.settings-card h3 {
+.settings-card :is(h2, h3) {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -911,6 +911,12 @@ button.lyric-line:hover {
 	color: var(--ink);
 	margin: 0 0 10px;
 }
+
+.settings-tabs button { display: inline-flex; min-height: 40px; align-items: center; gap: 7px; }
+.settings-tabs button:hover:not([aria-pressed="true"]) { background: var(--panel); }
+.settings-page :where(.account-title-row) h2 { margin: 0; }
+.settings-page .account-sub { display: block; margin-top: 5px; }
+.switch:disabled { opacity: .45; cursor: default; }
 
 .settings-card-head {
 	display: flex;
@@ -1100,29 +1106,21 @@ button.lyric-line:hover {
 }
 
 /* Last.fm Hub */
-.fm-page {
-	max-width: 1120px;
-}
-
 .fm-head {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 18px;
-	padding: 12px clamp(16px, 2.4vw, 32px);
-	min-height: 136px;
-	border-radius: 12px;
-	background: var(--panel);
+	gap: 14px 24px;
 }
 
 .fm-head .connection-actions {
-	margin-inline-start: auto;
 	margin-top: 0;
 }
 
 .fm-avatar {
-	width: clamp(64px, 8.5vw, 94px);
+	width: clamp(46px, 6vw, 64px);
 	aspect-ratio: 1;
+	object-fit: cover;
 	border-radius: 50%;
 	overflow: hidden;
 	display: grid;
@@ -1145,17 +1143,6 @@ button.lyric-line:hover {
 	flex: 1;
 }
 
-.fm-identity .kicker {
-	color: var(--accent);
-}
-
-.fm-identity h1 {
-	margin: 0.12em 0 0.18em;
-}
-.fm-identity h2 { margin-bottom: 6px; overflow-wrap: anywhere; }
-.fm-identity p { color: var(--soft); }
-.fm-head .status-pill { margin-bottom: 8px; }
-
 .fm-submeta {
 	color: var(--soft);
 	margin: 0;
@@ -1168,7 +1155,7 @@ button.lyric-line:hover {
 	flex-wrap: wrap;
 	gap: clamp(14px, 3vw, 28px);
 	border-bottom: 1px solid var(--line);
-	margin-bottom: 20px;
+	margin: 18px 0 22px;
 }
 
 .fm-views button {
@@ -1555,17 +1542,6 @@ button.lyric-line:hover {
 	background: var(--accent);
 }
 
-.fm-track {
-	margin-top: 18px;
-}
-
-.fm-track summary {
-	cursor: pointer;
-	padding-block: 14px;
-	font-weight: 600;
-	color: var(--soft);
-}
-
 .fm-track-panel {
 	margin-top: 6px;
 }
@@ -1614,7 +1590,7 @@ button.lyric-line:hover {
 	color: var(--ink);
 }
 
-/* Transition Studio (Automix v3) */
+/* Transition Studio */
 .mix-studio {
 	display: grid;
 	gap: 20px;
@@ -1740,21 +1716,43 @@ button.lyric-line:hover {
 	border-bottom: 0;
 }
 
-.mix-canvas {
-	width: 100%;
-	height: 204px;
-	display: block;
+.mix-timeline {
+	--mix-a: light-dark(#8c2851, #f783ab);
+	--mix-b: light-dark(#3554a6, #9ab6ff);
 	border-radius: 14px;
-	background: color-mix(in srgb, var(--panel) 65%, transparent);
-	border: 1px solid var(--line);
-	cursor: ew-resize;
-	touch-action: none;
+	background: var(--tint);
+	box-shadow: inset 0 0 0 1px var(--line);
+	padding: 6px 12px 10px;
 }
+.mix-ruler { position: relative; height: 28px; font-size: .72rem; font-variant-numeric: tabular-nums; color: var(--soft); }
+.mix-ruler span { position: absolute; bottom: 4px; transform: translateX(-50%); white-space: nowrap; }
+.mix-ruler span[data-zero="true"] { color: var(--accent); font-weight: 720; }
+.mix-ruler span::after { content: ""; position: absolute; top: 100%; left: 50%; height: 4px; border-left: 1px solid currentColor; }
+.mix-lanes { position: relative; display: grid; gap: 1px; isolation: isolate; border-radius: 8px; overflow: hidden; }
+.mix-lanes::before { content: ""; position: absolute; inset: 0 auto 0 var(--mix-zero); width: calc(var(--mix-end) - var(--mix-zero)); background: var(--selection); border-inline: 1px solid var(--line); pointer-events: none; }
+.mix-lane { position: relative; height: clamp(65px, 11vw, 94px); color: var(--mix-a); box-shadow: inset 0 0 0 1px var(--line); }
+.mix-lane:nth-child(2) { color: var(--mix-b); }
+.mix-lane-label { position: absolute; top: 5px; left: 6px; z-index: 1; padding: 2px 7px; border-radius: 5px; background: var(--paper); color: var(--ink); font-size: .72rem; font-weight: 650; pointer-events: none; }
+.mix-wave { position: absolute; inset-block: 5%; height: 90%; color: inherit; opacity: .88; pointer-events: none; }
+.mix-wave path { fill: none; stroke: currentColor; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.mix-cue { position: absolute; inset-block: 0; width: 1px; background: currentColor; pointer-events: none; }
+.mix-lane:not([data-disabled="true"]) { cursor: ew-resize; touch-action: pan-y; }
+.mix-lane:active { cursor: grabbing; }
+.mix-cue::after { content: ""; position: absolute; top: 7px; left: -5px; width: 11px; height: 14px; border-radius: 3px; background: currentColor; box-shadow: 0 0 0 1px var(--paper); }
+.mix-playhead { position: absolute; z-index: 2; inset-block: 0; width: 2px; background: var(--ink); pointer-events: none; }
+.mix-monitor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mix-monitor > output { flex: 1 1 200px; color: var(--soft); font-size: .86rem; }
+.mix-monitor-modes { margin: 0; }
+.mix-live-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 20px; }
 
 .mix-sliders {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 14px 20px;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
 }
 
 .mix-slider {
@@ -1768,7 +1766,11 @@ button.lyric-line:hover {
 	display: flex;
 	justify-content: space-between;
 	gap: 8px;
+	flex-wrap: wrap;
 }
+
+.mix-slider input { width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
+.mix-slider input:disabled { opacity: .55; }
 
 .mix-slider b {
 	color: var(--ink);
@@ -1779,6 +1781,7 @@ button.lyric-line:hover {
 	border: 0;
 	padding: 0;
 	margin: 0;
+	min-inline-size: 0;
 	display: grid;
 	gap: 10px;
 }
@@ -1792,7 +1795,7 @@ button.lyric-line:hover {
 
 .mix-style-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
 	gap: 10px;
 }
 
@@ -1808,11 +1811,11 @@ button.lyric-line:hover {
 		transform 0.14s ease;
 }
 
-.mix-style-btn:hover {
+.mix-style-btn:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--ink) 12%, transparent);
 }
 
-.mix-style-btn.is-selected {
+.mix-style-btn[aria-pressed="true"] {
 	background: color-mix(in srgb, var(--accent) 22%, var(--tint));
 	box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent);
 }
@@ -1821,21 +1824,6 @@ button.lyric-line:hover {
 	font-size: 0.86rem;
 	font-weight: 620;
 	color: var(--ink);
-}
-
-.mix-style-meter {
-	height: 4px;
-	border-radius: 999px;
-	background: var(--line);
-	overflow: hidden;
-}
-
-.mix-style-meter span {
-	display: block;
-	height: 100%;
-	border-radius: inherit;
-	background: var(--accent);
-	transition: width 0.2s ease;
 }
 
 .mix-style-btn small {
@@ -1860,27 +1848,9 @@ button.lyric-line:hover {
 	font-variant-numeric: tabular-nums;
 }
 
+.mix-studio .page-head { margin-bottom: 0; }
+
 /* Jam & Karaoke Leaderboard */
-.jam-page {
-	display: grid;
-	gap: 20px;
-	max-width: 960px;
-}
-
-.jam-setup {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-	gap: 16px;
-}
-.jam-setup .settings-card { margin: 0; }
-.jam-setup .jam-create { background: linear-gradient(120deg, #81203e, var(--brand)); color: white; }
-.jam-create h3, .jam-create label { color: white; }
-.jam-create .pill { background: white; color: var(--brand); }
-.jam-fields { display: grid; gap: 6px; margin: 16px 0 8px; font-size: .86rem; }
-.jam-setup input { width: 100%; }
-.jam-page .page-head, .mix-studio .page-head { margin-bottom: 0; }
-.jam-now { flex-wrap: wrap; }
-
 .jam-active {
 	display: grid;
 	gap: 16px;
@@ -1923,6 +1893,7 @@ button.lyric-line:hover {
 .jam-now {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 12px;
 	padding: 10px 12px;
 	border-radius: 14px;
@@ -2147,9 +2118,6 @@ button.lyric-line:hover {
 	.shelf-track {
 		grid-auto-columns: 44vw;
 		gap: 12px;
-	}
-	.shelf-arrow {
-		display: none;
 	}
 	.albums {
 		grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,0 +1,247 @@
+.service-page {
+	max-width: 780px;
+}
+
+.service-page.fm-page {
+	max-width: 1040px;
+}
+
+.service-surface,
+.service-list {
+	border-radius: 18px;
+	background: var(--panel);
+	box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.service-surface {
+	padding: clamp(16px, 3vw, 26px);
+	overflow-wrap: anywhere;
+}
+
+.service-page > :is(.service-surface, .service-section, .jam-active) + :is(.service-surface, .service-section, .service-note) {
+	margin-top: 20px;
+}
+
+.service-section {
+	margin: 24px 0 0;
+}
+
+.service-section > h2 {
+	margin-bottom: 10px;
+}
+
+.service-intro {
+	display: flex;
+	align-items: center;
+	gap: clamp(12px, 2.5vw, 18px);
+	min-width: 0;
+}
+
+.fm-head .service-intro {
+	flex: 1 1 295px;
+}
+
+.service-intro > div {
+	min-width: 0;
+}
+
+.service-intro h2 {
+	font-size: clamp(1.12rem, 2.5vw, 1.48rem);
+	letter-spacing: -.03em;
+}
+
+.service-intro p,
+.service-note {
+	display: block;
+	color: var(--soft);
+	font-size: .9rem;
+	line-height: 1.45;
+}
+
+.service-intro p {
+	margin-top: 4px;
+}
+
+.service-note {
+	margin-block: 10px;
+	overflow-wrap: anywhere;
+}
+
+.service-note[role="alert"] {
+	color: var(--accent);
+}
+
+.service-note[data-connected="true"] strong {
+	color: light-dark(#217044, #7bdca4);
+}
+
+.service-mark {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: clamp(44px, 7vw, 62px);
+	aspect-ratio: 1;
+	border-radius: 14px;
+	background: light-dark(#f8e1e9, #412331);
+	color: var(--accent);
+	font-size: clamp(22px, 4vw, 29px);
+}
+
+.service-mark[data-service="lastfm"] {
+	background: light-dark(#fbe4e6, #46242b);
+	color: light-dark(#ae2142, #ffa1aa);
+}
+
+.service-mark[data-service="discord"] {
+	background: light-dark(#ece8fc, #312a49);
+	color: light-dark(#56419b, #c9b7ff);
+}
+
+.service-mark[data-service="spotify"] {
+	background: light-dark(#dff3e8, #1c3b30);
+	color: light-dark(#237748, #8bdab2);
+}
+
+.service-list .setting {
+	margin-inline: 16px;
+	flex-wrap: nowrap;
+}
+
+.service-list .setting:first-child {
+	border-top: 0;
+}
+
+.service-list .setting > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.service-fields {
+	display: grid;
+	justify-items: start;
+	gap: 7px;
+	margin-top: 16px;
+	font-size: .9rem;
+	font-weight: 560;
+}
+
+.service-surface > .service-fields:first-child {
+	margin-top: 0;
+}
+
+.service-fields :is(.field, .select-field, progress) {
+	width: min(100%, 420px);
+}
+
+.service-input-row,
+.service-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+}
+
+.service-input-row {
+	width: 100%;
+}
+
+.service-input-row .field {
+	flex: 1 1 175px;
+}
+
+.service-actions {
+	margin-top: 14px;
+}
+
+.service-page :is(.pill, .text-link, .select-field, .field) {
+	min-height: 44px;
+}
+
+.invite-code {
+	font-variant-numeric: tabular-nums;
+	letter-spacing: .055em;
+}
+
+.fm-connect-state {
+	flex-basis: 100%;
+}
+
+.fm-connect-state:empty {
+	display: none;
+}
+
+.file-picker {
+	position: relative;
+	cursor: pointer;
+}
+
+.file-picker input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	opacity: 0;
+	cursor: inherit;
+}
+
+.file-picker:has(:focus-visible) {
+	outline: 2px solid var(--accent);
+	outline-offset: 3px;
+}
+
+.file-picker[aria-disabled="true"] {
+	opacity: .5;
+	cursor: default;
+}
+
+.spotify-page progress {
+	accent-color: var(--accent);
+}
+
+.spotify-missing {
+	max-block-size: 13rem;
+	overflow: auto;
+	margin: 0 0 14px;
+	padding-inline-start: 20px;
+	color: var(--soft);
+	font-size: .9rem;
+}
+
+.library-playlists,
+.playlist-tools {
+	margin-block: 24px;
+}
+
+.playlist-tools {
+	border-top: 1px solid var(--line);
+	padding-top: 10px;
+}
+
+.playlist-detail :is(h1, p) {
+	overflow-wrap: anywhere;
+}
+
+.playlist-detail p {
+	font-size: .95rem;
+	color: var(--soft);
+}
+
+@media (max-width: 700px) {
+	.service-page .page-head {
+		margin-bottom: 16px;
+	}
+
+	.service-intro p {
+		font-size: .86rem;
+	}
+
+	.fm-row-btn {
+		gap: 8px;
+		padding-inline: 0;
+	}
+
+	.fm-row-btn > small {
+		max-width: 11ch;
+		white-space: normal;
+		text-align: end;
+	}
+}

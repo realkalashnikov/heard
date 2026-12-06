@@ -6,18 +6,8 @@ import {
 	useState,
 	type CSSProperties,
 } from "react";
-import {
-	ArrowLeft,
-	Faders,
-	MagnifyingGlass,
-	Minus,
-	Play,
-	Queue,
-	Square,
-	Trash,
-	X,
-} from "@phosphor-icons/react";
-import { clock, type Entry, type Kind } from "../packages/core/src/catalog";
+import { Minus, Square, X } from "./icons";
+import type { Entry, Kind } from "../packages/core/src/catalog";
 import {
 	DEFAULT_LYRIC_PREFS,
 	type LyricPrefs,
@@ -25,86 +15,65 @@ import {
 import {
 	DEFAULT_SPONSOR_CATEGORIES,
 	SPONSOR_CATEGORIES,
-	SPONSOR_CATEGORY_LABELS,
 	type SponsorCategory,
 } from "../packages/core/src/sponsorblock";
 import { useArtworkTheme } from "./artwork";
-import { openExternalUrl } from "./external";
 import {
 	importFile,
+	type ImportedPlaylist,
+	importedPlaylists,
 	localLibrary,
 	type PlayRecord,
 	readPreference,
 	readRecentPlays,
 	recordListen,
 	remember,
+	writePlaylist,
 } from "./library";
-import { BrowseGenres, LibraryView, PageHeading, PlaybackEmpty } from "./browse";
-import { Navigation, type Page } from "./navigation";
+import { LibraryView, PageHeading, PlaybackEmpty } from "./browse";
+import { IntegrationsView } from "./integrations";
+import { CollectionView, HomeView, PlaylistView, SearchView } from "./listen-pages";
+import { integrationFromHash, Navigation, type Page } from "./navigation";
 import { NowPlaying } from "./now-playing";
 import { PlayerBar } from "./player-bar";
-import {
-	exportProfileCode,
-	importProfileCode,
-	onProfileSync,
-	pullLocalProfile,
-} from "./sync";
+import { QueueView } from "./queue-view";
+import { onProfileSync, pullLocalProfile } from "./sync";
 import {
 	automixStats,
-	exportVotesDataset,
-	exportWeights,
 	type HeardMix,
-	importWeights,
 	MIX_STYLE_LABELS,
-	nativeMix,
-	resetWeights,
 	voteMix,
 } from "./automix";
 import type { Transition } from "./transition";
-import { LastfmSettings, LastfmTrack, useLastfm } from "./lastfm";
+import { useLastfm } from "./lastfm";
 import { useMediaSession } from "./media-session";
-import {
-	Art,
-	Albums,
-	backend,
-	CatalogState,
-	Feature,
-	Rows,
-	Shelf,
-	names,
-	useCatalog,
-} from "./music";
+import { backend, useCatalog } from "./music";
 import { AudioDeck, useQueue } from "./playback";
-import { DiscordSettings, useDiscord } from "./presence";
-import { JamPanel, useJam } from "./jam";
+import { useDiscord } from "./presence";
+import { useJam } from "./jam";
 import { fm } from "./scrobbles";
 import { TransitionStudio } from "./studio-mix";
-import {
-	APP_VERSION,
-	checkForUpdates,
-	type UpdateStatus,
-} from "./updater";
-import "@fontsource-variable/inter";
+import { type BackdropMaterial, SettingsView, useUpdatePreferences } from "./settings";
 import "./studio.css";
 import "./stage.css";
+import "./integrations.css";
 
-type BackdropMaterial = "mica" | "acrylic" | "mica-alt" | "none";
+const desktopWindow = isTauri() && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+	&& !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const windowsBackdrop = desktopWindow && /Windows/i.test(navigator.userAgent);
 
 export function Studio() {
-	const [page, setPage] = useState<Page>(() =>
-		location.hash.startsWith("#lastfm=")
-			? "lastfm"
-			: location.hash.startsWith("#jam=")
-				? "jam"
-				: "home",
-	);
+	const [page, setPage] = useState<Page>(() => integrationFromHash(location.hash) ?? "home");
 	const [beforePlaying, setBeforePlaying] = useState<Page>("home");
 	const [detail, setDetail] = useState<Entry>();
 	const [beforeDetail, setBeforeDetail] = useState<Page>("home");
 	const [text, setText] = useState("");
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<Kind>("song");
+	const [searchHistory, setSearchHistory] = useState(() => readPreference<string[]>("search-history", []));
 	const [locals, setLocals] = useState<Entry[]>([]);
+	const [playlists, setPlaylists] = useState<ImportedPlaylist[]>([]);
+	const [playlistId, setPlaylistId] = useState("");
 	const [showLocal, setShowLocal] = useState(false);
 	const [recentPlays, setRecentPlays] = useState<PlayRecord[]>(() =>
 		readRecentPlays(),
@@ -122,18 +91,7 @@ export function Studio() {
 	}));
 	const [vocalLevel, setVocalLevel] = useState(1);
 	const [karaokeOpen, setKaraokeOpen] = useState(false);
-	const [settingsTab, setSettingsTab] = useState<
-		"general" | "lyrics" | "accounts" | "updates"
-	>("general");
-	const [autoUpdate, setAutoUpdate] = useState(() =>
-		readPreference("auto-update", true),
-	);
-	const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
-		state: "idle",
-	});
 	const [syncAvailable, setSyncAvailable] = useState<boolean | null>(null);
-	const [syncCode, setSyncCode] = useState("");
-	const [includeLastfmCode, setIncludeLastfmCode] = useState(false);
 	const autoSeedRef = useRef("");
 
 	function patchLyricPrefs(patch: Partial<LyricPrefs>) {
@@ -169,9 +127,9 @@ export function Studio() {
 	const [volume, setVolume] = useState(() => readPreference("volume", 75));
 	const [muted, setMuted] = useState(false);
 	const [notice, setNotice] = useState("");
+	const updates = useUpdatePreferences(setNotice);
 	const [dismissedError, setDismissedError] = useState("");
 	const fileInput = useRef<HTMLInputElement>(null);
-	const weightsInput = useRef<HTMLInputElement>(null);
 	const search = useRef<HTMLInputElement>(null);
 
 	const player = useQueue();
@@ -198,9 +156,20 @@ export function Studio() {
 	const track = player.current?.track;
 	const stageTheme = useArtworkTheme(track?.cover);
 	const glow = stageTheme?.glow;
+	// Read the hash before the service handles and clears its callback payload.
+	useEffect(() => {
+		function openCallbackPage() {
+			const next = integrationFromHash(location.hash);
+			if (!next) return;
+			setPage(next);
+			window.scrollTo({ top: 0 });
+		}
+		window.addEventListener("hashchange", openCallbackPage);
+		return () => window.removeEventListener("hashchange", openCallbackPage);
+	}, []);
 	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const discord = useDiscord(player.current?.key, track, player.state, {
-		page,
+		page: page === "playlist" ? "library" : page === "playing" && nowLyrics ? "lyrics" : page,
 		karaokeActive: vocalLevel < 0.85,
 		lastfmUser: lastfm.account?.user,
 		queueCount: player.queue.length,
@@ -321,7 +290,12 @@ export function Studio() {
 			? new URLSearchParams({ id: detail.id, kind: detail.kind }).toString()
 			: null,
 	);
+	const savedEntries = useMemo(() => {
+		const localById = new Map(locals.map((entry) => [entry.id, entry]));
+		return saved.map((entry) => localById.get(entry.id) ?? entry);
+	}, [locals, saved]);
 	const savedIds = new Set(saved.map((x) => x.id));
+	const playlist = playlists.find(({ id }) => id === playlistId);
 	const effectiveVolume = muted ? 0 : volume;
 	const duration = player.state.duration || track?.seconds || 0;
 	const canPrev =
@@ -339,6 +313,7 @@ export function Studio() {
 		void localLibrary()
 			.then(setLocals)
 			.catch(() => setNotice("Armazenamento local indisponível."));
+		void importedPlaylists().then(setPlaylists).catch(() => setNotice("Não foi possível ler as playlists neste dispositivo."));
 	}, []);
 
 	useEffect(() => {
@@ -353,7 +328,7 @@ export function Studio() {
 
 	useEffect(() => {
 		remember("backdrop", backdrop);
-		if (!isTauri()) {
+		if (!windowsBackdrop) {
 			delete document.documentElement.dataset.desktop;
 			return;
 		}
@@ -432,28 +407,6 @@ export function Studio() {
 		track,
 	]);
 
-	// Automatic background update check (desktop + web)
-	useEffect(() => {
-		if (!autoUpdate) return;
-		let cancelled = false;
-		const run = () => {
-			void checkForUpdates((st) => {
-				if (!cancelled) setUpdateStatus(st);
-			}).then((st) => {
-				if (!cancelled && st.state === "available") {
-					setNotice(`Atualização disponível: ${st.version}`);
-				}
-			});
-		};
-		const initTimer = window.setTimeout(run, 4000);
-		const interval = window.setInterval(run, 30 * 60 * 1000);
-		return () => {
-			cancelled = true;
-			window.clearTimeout(initTimer);
-			window.clearInterval(interval);
-		};
-	}, [autoUpdate]);
-
 	function go(next: Page) {
 		if (next === "lyrics" && track) {
 			if (page !== "playing") setBeforePlaying(page);
@@ -471,6 +424,16 @@ export function Studio() {
 		if (next === "search") requestAnimationFrame(() => search.current?.focus());
 	}
 
+	function openPlaylist(item: ImportedPlaylist) {
+		setPlaylistId(item.id);
+		go("playlist");
+	}
+
+	function addAll(entries: Entry[]) {
+		player.enqueue(entries);
+		setNotice(`${entries.length} ${entries.length === 1 ? "faixa adicionada" : "faixas adicionadas"} à fila.`);
+	}
+
 	function open(entry: Entry) {
 		if (entry.kind === "song") {
 			player.append(entry, true);
@@ -483,9 +446,18 @@ export function Studio() {
 
 	function exploreTerm(term: string) {
 		setText(term);
-		setQuery(term);
+		submitSearch(term);
 		setKind("song");
 		go("search");
+	}
+
+	function submitSearch(term: string) {
+		setQuery(term);
+		if (!term || searchHistory[0] === term) return;
+		const comparable = term.toLocaleLowerCase("pt-BR");
+		const next = [term, ...searchHistory.filter((item) => item.toLocaleLowerCase("pt-BR") !== comparable)].slice(0, 8);
+		setSearchHistory(next);
+		remember("search-history", next);
 	}
 
 	function save(entry: Entry) {
@@ -571,7 +543,6 @@ export function Studio() {
 		});
 	}
 
-	const featured = forYou.entries[0] ?? home.entries[0];
 	const mixCandidates = useMemo(() => {
 		const seen = new Set<string>();
 		const out: Entry[] = [];
@@ -582,13 +553,13 @@ export function Studio() {
 		};
 		for (const q of player.queue) push(q.track);
 		for (const item of locals) push(item);
-		for (const item of saved) push(locals.find((y) => y.id === item.id) ?? item);
+		for (const item of savedEntries) push(item);
 		for (const item of home.entries) push(item);
 		for (const sec of home.sections ?? []) {
 			for (const item of sec.entries) push(item);
 		}
 		return out;
-	}, [player.queue, locals, saved, home.entries, home.sections]);
+	}, [player.queue, locals, savedEntries, home.entries, home.sections]);
 	const activeError =
 		player.state.message && player.state.message !== dismissedError
 			? player.state.message
@@ -596,11 +567,11 @@ export function Studio() {
 	const toastText = notice || activeError;
 
 	useEffect(() => {
-		if (!nativeMix) return;
+		if (!desktopWindow) return;
 		const onMouseDown = (e: MouseEvent) => {
 			if (e.button !== 0) return;
 			const target = e.target as HTMLElement | null;
-		if (!target?.closest(".window-bar, .now-chrome, .rail-head")) return;
+			if (!target?.closest(".window-bar, .now-chrome, .rail-head")) return;
 			if (
 				target.closest("button, input, select, a, label, summary, [role='button']")
 			) {
@@ -616,7 +587,7 @@ export function Studio() {
 		return () => document.removeEventListener("mousedown", onMouseDown);
 	}, []);
 
-	const windowControls = nativeMix ? (
+	const windowControls = desktopWindow ? (
 		<div className="window-controls">
 			<button
 				type="button"
@@ -697,290 +668,40 @@ export function Studio() {
 
 				<main data-page={page} className={`content ${page === "playing" ? "content-playing" : ""}`}>
 					{page === "home" && (
-						<>
-							<PageHeading title="Início"><span className="edition-date">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}</span></PageHeading>
-							{featured && <Feature entry={featured} label={forYou.entries.length ? "Escolha para você" : "Em destaque"} open={() => open(featured)} />}
-							{recentPlays.length > 0 && (
-								<section className="home-shelf">
-									<div className="section-heading">
-										<h2>Tocar novamente</h2>
-									</div>
-									<Shelf
-										entries={recentPlays.slice(0, 12).map((r) => r.entry)}
-										onOpen={open}
-									/>
-								</section>
-							)}
-							{homeSeed && forYou.entries.length > 0 && (
-								<section className="home-shelf">
-									<div className="section-heading">
-										<h2>
-											Porque você ouviu{" "}
-											{homeSeed.artist.split(/[,•]/)[0]?.trim() ||
-												homeSeed.title}
-										</h2>
-										{tasteSeeds.length > 1 && (
-											<button
-												type="button"
-												className="text-link"
-												onClick={() => setTasteIndex((n) => n + 1)}
-											>
-												Variar
-											</button>
-										)}
-									</div>
-									<Shelf entries={forYou.entries} onOpen={open} />
-								</section>
-							)}
-							{saved.length > 0 && (
-								<section className="home-shelf">
-									<div className="section-heading">
-										<h2>Suas favoritas</h2>
-										<button
-											type="button"
-											className="text-link"
-											onClick={() => go("library")}
-										>
-											Ver biblioteca
-										</button>
-									</div>
-									<Shelf
-										entries={saved
-											.slice(0, 12)
-											.map((x) => locals.find((y) => y.id === x.id) ?? x)}
-										onOpen={open}
-									/>
-								</section>
-							)}
-							<CatalogState catalog={home} />
-							{home.sections?.length ? (
-								home.sections.map((section) => (
-									<section className="home-shelf" key={section.title}>
-										<div className="section-heading">
-											<h2>{section.title}</h2>
-											<button
-												type="button"
-												className="text-link"
-												onClick={() => {
-													const term =
-														section.entries[0]?.artist
-															.split(/[,•]/)[0]
-															?.trim() || section.title;
-													exploreTerm(term);
-												}}
-											>
-												Explorar
-											</button>
-										</div>
-										<Shelf entries={section.entries} onOpen={open} />
-									</section>
-								))
-							) : (
-								featured && (
-									<section className="home-shelf">
-										<Shelf entries={home.entries} onOpen={open} />
-									</section>
-								)
-							)}
-						</>
+						<HomeView home={home} recommendations={forYou} seed={homeSeed} canVary={tasteSeeds.length > 1}
+							recent={recentPlays} saved={savedEntries} onOpen={open} onExplore={exploreTerm}
+							onVary={() => setTasteIndex((index) => index + 1)} onLibrary={() => { setShowLocal(false); go("library"); }} />
 					)}
 
 					{page === "search" && (
-						<>
-							<PageHeading title="Buscar" />
-							<search>
-								<form
-									className="catalog-search"
-									onSubmit={(e) => {
-										e.preventDefault();
-										setQuery(text.trim());
-									}}
-								>
-									<MagnifyingGlass aria-hidden="true" />
-									<input
-										type="search"
-										ref={search}
-										aria-label="Buscar no YouTube Music"
-										placeholder="Músicas, artistas e álbuns"
-										value={text}
-										onChange={(e) => setText(e.target.value)}
-									/>
-									{text && (
-										<button
-											type="button"
-											className="search-clear"
-											aria-label="Limpar busca"
-											onClick={() => {
-												setText("");
-												setQuery("");
-												search.current?.focus();
-											}}
-										>
-											<X />
-										</button>
-									)}
-								</form>
-							</search>
-							{query && (
-							<div className="segments">
-								{(["song", "artist", "album"] as const).map((k) => (
-									<button
-										type="button"
-										key={k}
-										aria-pressed={kind === k}
-										onClick={() => setKind(k)}
-									>
-										{names[k]}
-									</button>
-								))}
-							</div>)}
-							{!query ? (
-								<BrowseGenres onSearch={exploreTerm} />
-							) : (
-								<>
-									<CatalogState catalog={results} />
-									{results.entries[0] && (
-										<Feature
-											entry={results.entries[0]}
-											open={() => open(results.entries[0])}
-										/>
-									)}
-									{results.entries.length > 0 && <><h2 className="list-title">{names[kind]}</h2>{kind === "song" ? <Rows entries={results.entries} actions={actions} /> : <Albums entries={results.entries} onOpen={open} />}</>}
-								</>
-							)}
-						</>
+						<SearchView field={search} text={text} query={query} kind={kind} results={results} recent={searchHistory} actions={actions}
+							onText={setText} onKind={setKind} onSubmit={submitSearch} onExplore={exploreTerm}
+							onClearRecent={() => { setSearchHistory([]); remember("search-history", []); }} />
 					)}
 
 					{page === "detail" && detail && (
-						<>
-							<button
-								type="button"
-								className="back"
-								onClick={() => go(beforeDetail)}
-							>
-								<ArrowLeft /> Voltar
-							</button>
-							<div className="detail-head">
-								<Art entry={detail} large />
-								<div>
-									<span className="kicker">
-										{detail.kind === "artist"
-											? "ARTISTA"
-											: detail.playlistId
-												? "PLAYLIST"
-												: "ÁLBUM"}
-									</span>
-									<h1>{detail.title}</h1>
-									<p>{detail.artist}</p>
-									{collection.entries.length > 0 && (
-										<div className="detail-actions">
-											<button
-												className="pill accent"
-												type="button"
-												onClick={() => player.replaceQueue(collection.entries, 0)}
-											>
-												<Play weight="fill" size={15} /> Ouvir sequência
-											</button>
-											<button
-												className="pill"
-												type="button"
-												onClick={() => {
-													for (const t of collection.entries) {
-														player.append(t, false);
-													}
-													setNotice(
-														`${collection.entries.length} faixa(s) adicionada(s) à fila.`,
-													);
-												}}
-											>
-												<Queue size={16} /> Adicionar tudo à fila
-											</button>
-										</div>
-									)}
-								</div>
-							</div>
-							<CatalogState catalog={collection} />
-							<Rows entries={collection.entries} actions={actions} />
-						</>
+						<CollectionView entry={detail} collection={collection} actions={actions} onBack={() => go(beforeDetail)}
+							onPlay={player.replaceQueue} onAddAll={addAll} />
 					)}
 
 					{page === "library" && (
-						<LibraryView saved={saved} locals={locals} local={showLocal} setLocal={setShowLocal} actions={actions} onImport={() => fileInput.current?.click()} onSearch={() => go("search")} />
+						<LibraryView saved={savedEntries} locals={locals} playlists={playlists} local={showLocal} setLocal={setShowLocal} actions={actions}
+							onImport={() => fileInput.current?.click()} onSearch={() => go("search")} onImportPlaylist={() => go("spotify")} onOpenPlaylist={openPlaylist} />
+					)}
+
+					{page === "playlist" && playlist && (
+						<PlaylistView key={playlist.id} playlist={playlist} actions={actions} onBack={() => go("library")} onPlay={player.replaceQueue} onAddAll={addAll}
+							onRemove={async (id) => {
+								await writePlaylist(id);
+								setPlaylists((previous) => previous.filter((item) => item.id !== id));
+								go("library");
+								setNotice("Playlist removida.");
+							}} />
 					)}
 
 					{page === "queue" && (
-						<>
-							<PageHeading title="Fila de reprodução">
-								{player.queue.length > 0 && (
-									<div className="connection-actions">
-										<button
-											type="button"
-											className="pill quiet"
-											onClick={player.clear}
-										>
-											<Trash size={15} /> Limpar fila
-										</button>
-									</div>
-								)}
-							</PageHeading>
-							{!player.queue.length && <PlaybackEmpty onSearch={() => go("search")} />}
-							{(() => {
-								const curIdx = player.index;
-								const nowItem = curIdx >= 0 ? player.queue[curIdx] : undefined;
-								const upcoming =
-									curIdx >= 0 ? player.queue.slice(curIdx + 1) : player.queue;
-								const renderRow = (item: (typeof player.queue)[number]) => (
-									<li key={item.key}>
-										<button
-											type="button"
-											className="song-link"
-											aria-current={
-												item.key === player.current?.key ? "true" : undefined
-											}
-											onClick={() => player.select(item.key)}
-										>
-											<Art entry={item.track} />
-											<span className="names">
-												<b>
-													{item.track.title}
-													{item.auto && (
-														<span className="queue-auto-tag">Auto</span>
-													)}
-												</b>
-												<small>{item.track.artist}</small>
-											</span>
-										</button>
-										<span className="time">
-											{item.track.seconds ? clock(item.track.seconds) : "—"}
-										</span>
-										<button
-											type="button"
-											className="icon"
-											aria-label={`Remover ${item.track.title}`}
-											onClick={() => player.remove(item.key)}
-										>
-											<Trash />
-										</button>
-									</li>
-								);
-								return (
-									<>
-										{nowItem && (
-											<>
-												<h2 className="list-title">Tocando agora</h2>
-												<ul className="songs">{renderRow(nowItem)}</ul>
-											</>
-										)}
-										{upcoming.length > 0 && (
-											<>
-												<h2 className="list-title">A seguir</h2>
-												<ul className="songs">{upcoming.map(renderRow)}</ul>
-											</>
-										)}
-									</>
-								);
-							})()}
-						</>
+						<QueueView queue={player.queue} index={player.index}
+							onClear={player.clear} onSelect={player.select} onRemove={player.remove} onSearch={() => go("search")} />
 					)}
 
 					{page === "lyrics" && (
@@ -998,14 +719,26 @@ export function Studio() {
 							onImportLocal={() => fileInput.current?.click()}
 							onModelUpdated={() => setMixInfo(automixStats())}
 							onNotice={setNotice}
+							volume={effectiveVolume / 100}
+							onAudition={() => player.controls.current?.pause()}
 						/>
 					)}
 
-					{page === "jam" && (
-						<JamPanel
+					{(page === "jam" || page === "lastfm" || page === "discord" || page === "spotify") && (
+						<IntegrationsView
+							key={page}
+							page={page}
 							jam={jam}
-							currentTrack={track}
-							onOpenKaraoke={() => {
+							lastfm={lastfm}
+							discord={discord}
+							track={track}
+							onExplore={exploreTerm}
+							onOpenPlaylist={openPlaylist}
+							onSavePlaylist={async (item) => {
+								await writePlaylist(item);
+								setPlaylists((previous) => [item, ...previous.filter((playlist) => playlist.id !== item.id)]);
+							}}
+							onKaraoke={() => {
 								setNowLyrics(true);
 								setKaraokeOpen(true);
 								if (vocalLevel >= 0.99) setVocalLevel(0.18);
@@ -1069,633 +802,27 @@ export function Studio() {
 							onSetVocalLevel={setVocalLevel}
 						/>
 					)}
-					{page === "lastfm" && (
-						<div className="fm-page">
-							<LastfmSettings integration={lastfm} onExplore={exploreTerm} />
-							{lastfm.account && track?.artist && (
-								<details className="fm-track">
-									<summary>Sobre a faixa · {track.title}</summary>
-									<LastfmTrack
-										key={track.id}
-										account={lastfm.account}
-										track={track}
-										search={exploreTerm}
-									/>
-								</details>
-							)}
-						</div>
-					)}
 
 					{page === "settings" && (
-						<div className="settings-page">
-							<PageHeading title="Ajustes" />
-
-							<div className="segments settings-tabs">
-								{(
-									[
-										["general", "Geral"],
-										["lyrics", "Letras"],
-										["accounts", "Contas"],
-										["updates", "Atualizações"],
-									] as const
-								).map(([id, label]) => (
-									<button
-										key={id}
-										type="button"
-										aria-pressed={settingsTab === id}
-										onClick={() => setSettingsTab(id)}
-									>
-										{label}
-									</button>
-								))}
-							</div>
-
-							{settingsTab === "general" && (
-								<>
-									<section className="settings-card">
-										<h3>Aparência</h3>
-										<label className="setting">
-											<span>Tema</span>
-											<select
-												className="select-field"
-												value={theme}
-												onChange={(e) => setTheme(e.target.value)}
-											>
-												<option value="auto">Sistema</option>
-												<option value="light">Claro</option>
-												<option value="dark">Escuro</option>
-											</select>
-										</label>
-										{nativeMix && (
-											<label className="setting">
-												<span>
-													Vidro da janela
-													<small>Windows 11 DWM</small>
-												</span>
-												<select
-													className="select-field"
-													value={backdrop}
-													onChange={(e) =>
-														setBackdrop(e.target.value as BackdropMaterial)
-													}
-												>
-													<option value="mica">Mica</option>
-													<option value="acrylic">Acrylic</option>
-													<option value="mica-alt">Mica Alt</option>
-													<option value="none">Sólido</option>
-												</select>
-											</label>
-										)}
-										<label className="setting">
-											<span>
-												Fundo da capa
-												<small>Capa desfocada no player</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={mesh}
-												onChange={(e) => {
-													setMesh(e.target.checked);
-													remember("mesh", e.target.checked);
-												}}
-											/>
-										</label>
-									</section>
-
-									<section className="settings-card">
-										<h3>Reprodução</h3>
-										<label className="setting">
-											<span>Transição</span>
-											<select
-												className="select-field"
-												value={transition}
-												onChange={(e) => {
-													const mode = e.target.value as Transition;
-													setTransition(mode);
-													remember("transition", mode);
-												}}
-											>
-												<option value="gapless">Sem intervalo</option>
-												<option value="crossfade">Crossfade (4 s)</option>
-												<option value="automix">Automix (IA)</option>
-											</select>
-										</label>
-										{transition === "automix" && (
-											<div className="automix-box">
-												{lastMix && (
-													<div className="connection-actions">
-														<span>
-															Última ({MIX_STYLE_LABELS[lastMix.style]} ·{" "}
-															{lastMix.seconds}s)
-														</span>
-														<button
-															type="button"
-															className="chip"
-															onClick={() => rateMix(1)}
-														>
-															Boa
-														</button>
-														<button
-															type="button"
-															className="chip"
-															onClick={() => rateMix(0)}
-														>
-															Ruim
-														</button>
-													</div>
-												)}
-												<div className="connection-actions">
-													<button
-														type="button"
-														className="pill accent"
-														onClick={() => go("mix")}
-													>
-														<Faders size={16} /> Transition Studio
-													</button>
-												</div>
-												<details className="settings-advanced">
-													<summary>
-														Modelo IA ({mixInfo.votes} avaliações)
-													</summary>
-													<div className="connection-actions">
-														<button
-															type="button"
-															className="pill"
-															onClick={() => weightsInput.current?.click()}
-														>
-															Importar pesos
-														</button>
-														<button
-															type="button"
-															className="pill quiet"
-															onClick={() => {
-																exportWeights();
-																setNotice("Pesos exportados.");
-															}}
-														>
-															Exportar pesos
-														</button>
-														<button
-															type="button"
-															className="pill quiet"
-															disabled={mixInfo.votes === 0}
-															onClick={() => {
-																if (exportVotesDataset())
-																	setNotice("Dataset exportado.");
-															}}
-														>
-															Dataset Colab
-														</button>
-														{mixInfo.custom && (
-															<button
-																type="button"
-																className="text-link"
-																onClick={() => {
-																	resetWeights();
-																	setMixInfo(automixStats());
-																	setNotice("Pesos restaurados.");
-																}}
-															>
-																Restaurar
-															</button>
-														)}
-													</div>
-												</details>
-												<input
-													ref={weightsInput}
-													type="file"
-													hidden
-													accept="application/json,.json"
-													onChange={(e) => {
-														const file = e.target.files?.[0];
-														e.target.value = "";
-														if (!file) return;
-														void file.text().then((content) => {
-															if (importWeights(content)) {
-																setMixInfo(automixStats());
-																setNotice("Pesos importados.");
-															} else {
-																setNotice("JSON inválido.");
-															}
-														});
-													}}
-												/>
-											</div>
-										)}
-										<label className="setting">
-											<span>
-												SponsorBlock
-												<small>Pula trechos sem música</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={skipPromotions}
-												onChange={(event) => {
-													setSkipPromotions(event.target.checked);
-													remember("sponsorblock", event.target.checked);
-												}}
-											/>
-										</label>
-										{skipPromotions && (
-											<details className="settings-advanced">
-												<summary>
-													Categorias ({sponsorCategories.length} ativas)
-												</summary>
-												<div className="connection-chips">
-													{SPONSOR_CATEGORIES.map((category) => {
-														const active = sponsorCategories.includes(category);
-														return (
-															<button
-																key={category}
-																type="button"
-																className="chip"
-																aria-pressed={active}
-																onClick={() => toggleSponsorCategory(category)}
-															>
-																{SPONSOR_CATEGORY_LABELS[category]}
-															</button>
-														);
-													})}
-												</div>
-											</details>
-										)}
-									</section>
-								</>
-							)}
-
-							{settingsTab === "lyrics" && (
-								<section className="settings-card">
-									<h3>Sincronização</h3>
-										<label className="setting">
-											<span>Letras em tempo real</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.enabled}
-												onChange={(e) =>
-													patchLyricPrefs({ enabled: e.target.checked })
-												}
-											/>
-										</label>
-										<label className="setting">
-											<span>Tradução</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.translation}
-												onChange={(e) =>
-													patchLyricPrefs({ translation: e.target.checked })
-												}
-											/>
-										</label>
-										{lyricPrefs.translation && (
-											<>
-												<label className="setting">
-													<span>Idioma principal</span>
-													<select
-														className="select-field"
-														value={lyricPrefs.translationLang}
-														onChange={(e) =>
-															patchLyricPrefs({
-																translationLang: e.target.value,
-															})
-														}
-													>
-														<option value="pt">Português</option>
-														<option value="en">Inglês</option>
-														<option value="es">Espanhol</option>
-													</select>
-												</label>
-												<label className="setting">
-													<span>Idioma secundário</span>
-													<select
-														className="select-field"
-														value={lyricPrefs.secondaryTranslation}
-														onChange={(e) =>
-															patchLyricPrefs({
-																secondaryTranslation: e.target.value,
-															})
-														}
-													>
-														<option value="">Desligado</option>
-														<option value="pt">Português</option>
-														<option value="en">Inglês</option>
-														<option value="es">Espanhol</option>
-													</select>
-												</label>
-											</>
-										)}
-										<label className="setting">
-											<span>
-												Romanização
-												<small>Pronúncia para letras não latinas.</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.romanization}
-												onChange={(e) =>
-													patchLyricPrefs({ romanization: e.target.checked })
-												}
-											/>
-										</label>
-										<label className="setting">
-											<span>
-												Vocais de apoio
-												<small>Linhas de backing vocal.</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.backingVocals}
-												onChange={(e) =>
-													patchLyricPrefs({ backingVocals: e.target.checked })
-												}
-											/>
-										</label>
-										<label className="setting">
-											<span>
-												Reduzir movimento
-												<small>Destaque por linha inteira</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.reducedMotion}
-												onChange={(e) =>
-													patchLyricPrefs({ reducedMotion: e.target.checked })
-												}
-											/>
-										</label>
-										<label className="setting">
-											<span>
-												Adiantar 0,35 s
-												<small>Antecipa a próxima linha</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.leadTime}
-												onChange={(e) =>
-													patchLyricPrefs({ leadTime: e.target.checked })
-												}
-											/>
-										</label>
-										<label className="setting">
-											<span>
-												Modo foco
-												<small>Isola o verso atual</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.focusMode}
-												onChange={(e) =>
-													patchLyricPrefs({ focusMode: e.target.checked })
-												}
-											/>
-										</label>
-										<label className="setting">
-											<span>
-												Repetições
-												<small>Marca versos seguidos com 2×, 3×</small>
-											</span>
-											<input
-												type="checkbox"
-												className="switch"
-												checked={lyricPrefs.repeatCount}
-												onChange={(e) =>
-													patchLyricPrefs({ repeatCount: e.target.checked })
-												}
-											/>
-										</label>
-								</section>
-							)}
-
-							{settingsTab === "accounts" && (
-								<>
-									<section className="settings-card">
-										<div className="account-head">
-											<div className="account-identity">
-												<div>
-													<div className="account-title-row">
-														<h3>Last.fm</h3>
-														<span
-															className={`status-pill ${lastfm.account ? "is-live" : ""}`}
-														>
-															<span
-																className="status-dot"
-																aria-hidden="true"
-															/>
-															{lastfm.account
-																? `@${lastfm.account.user}`
-																: "Desconectado"}
-														</span>
-													</div>
-													<p className="account-sub">
-														{lastfm.account
-															? "Scrobbles e histórico ativos."
-															: "Conecte para registrar suas músicas."}
-													</p>
-												</div>
-											</div>
-											<button
-												type="button"
-												className={`pill ${lastfm.account ? "" : "accent"}`}
-												onClick={() => go("lastfm")}
-											>
-												{lastfm.account ? "Abrir perfil" : "Conectar"}
-											</button>
-										</div>
-									</section>
-									<DiscordSettings presence={discord} />
-									<section className="settings-card">
-										<div className="account-head">
-											<div className="account-identity">
-												<div>
-													<div className="account-title-row">
-														<h3>Sincronização</h3>
-														<span
-															className={`status-pill ${syncAvailable ? "is-live" : ""}`}
-														>
-															<span
-																className="status-dot"
-																aria-hidden="true"
-															/>
-															{syncAvailable ? "Automática" : "Manual"}
-														</span>
-													</div>
-													<p className="account-sub">
-														{syncAvailable
-															? "Navegador ↔ App Windows neste PC."
-															: "Transfira preferências com chave HEARD1."}
-													</p>
-												</div>
-											</div>
-											{syncAvailable && (
-												<button
-													type="button"
-													className="pill"
-													onClick={() => {
-														void pullLocalProfile(true).then((res) => {
-															setNotice(
-																res.changed
-																	? "Perfil atualizado."
-																	: "Já sincronizado.",
-															);
-														});
-													}}
-												>
-													Sincronizar
-												</button>
-											)}
-										</div>
-										<details className="settings-advanced">
-											<summary>Transferir para outro dispositivo</summary>
-											<label className="setting">
-												<span>
-													Incluir sessão do Last.fm
-													<small>Apenas para dispositivos seus</small>
-												</span>
-												<input
-													type="checkbox"
-													className="switch"
-													checked={includeLastfmCode}
-													onChange={(e) =>
-														setIncludeLastfmCode(e.target.checked)
-													}
-												/>
-											</label>
-											<div className="connection-actions">
-												<button
-													type="button"
-													className="pill"
-													onClick={() => {
-														const code = exportProfileCode(includeLastfmCode);
-														void navigator.clipboard
-															?.writeText(code)
-															.then(() => setNotice("Chave copiada."))
-															.catch(() => setSyncCode(code));
-													}}
-												>
-													Copiar chave
-												</button>
-												<input
-													className="field"
-													type="text"
-													placeholder="Colar chave HEARD1:..."
-													value={syncCode}
-													onChange={(e) => setSyncCode(e.target.value)}
-												/>
-												<button
-													type="button"
-													className="pill accent"
-													disabled={!syncCode.trim()}
-													onClick={() => {
-														if (importProfileCode(syncCode)) {
-															setSyncCode("");
-															setNotice("Perfil importado.");
-														} else {
-															setNotice("Chave inválida.");
-														}
-													}}
-												>
-													Importar
-												</button>
-											</div>
-										</details>
-									</section>
-								</>
-							)}
-
-							{settingsTab === "updates" && (
-								<section className="settings-card">
-									<div className="account-head">
-										<div className="account-identity">
-											<div>
-												<div className="account-title-row">
-													<h3>Heard v{APP_VERSION}</h3>
-													<span className="status-pill">
-														{nativeMix ? "Windows" : "Web"}
-													</span>
-												</div>
-												<p className="account-sub">
-													{updateStatus.state === "up-to-date"
-														? "Tudo atualizado."
-														: updateStatus.state === "available"
-															? `Versão ${updateStatus.version} disponível.`
-															: updateStatus.state === "error"
-																? updateStatus.message
-																: "Atualizações automáticas."}
-												</p>
-											</div>
-										</div>
-										<button
-											type="button"
-											className="pill"
-											disabled={
-												updateStatus.state === "checking" ||
-												updateStatus.state === "downloading"
-											}
-											onClick={() => {
-												void checkForUpdates(setUpdateStatus);
-											}}
-										>
-											{updateStatus.state === "checking"
-												? "Verificando…"
-												: "Verificar"}
-										</button>
-									</div>
-									<label className="setting">
-										<span>Verificar automaticamente</span>
-										<input
-											type="checkbox"
-											className="switch"
-											checked={autoUpdate}
-											onChange={(e) => {
-												setAutoUpdate(e.target.checked);
-												remember("auto-update", e.target.checked);
-											}}
-										/>
-									</label>
-									{updateStatus.state === "available" && (
-										<div className="connection-actions">
-											{updateStatus.install ? (
-												<button
-													type="button"
-													className="pill accent"
-													onClick={() => void updateStatus.install?.()}
-												>
-													Atualizar agora
-												</button>
-											) : updateStatus.url ? (
-												<button
-													type="button"
-													className="pill accent"
-													onClick={() => {
-														if (updateStatus.url) {
-															void openExternalUrl(updateStatus.url);
-														}
-													}}
-												>
-													Baixar {updateStatus.version}
-												</button>
-											) : null}
-										</div>
-									)}
-									{updateStatus.state === "downloading" && (
-										<p className="settings-note">
-											Baixando atualização
-											{typeof updateStatus.progress === "number"
-												? ` (${updateStatus.progress}%)`
-												: "…"}
-										</p>
-									)}
-								</section>
-							)}
-						</div>
+						<SettingsView
+							appearance={{
+								theme, onTheme: setTheme, backdrop, onBackdrop: setBackdrop,
+								mesh, showBackdrop: windowsBackdrop,
+								onMesh: (enabled) => { setMesh(enabled); remember("mesh", enabled); },
+							}}
+							playback={{
+								transition,
+								onTransition: (mode) => { setTransition(mode); remember("transition", mode); },
+								skipPromotions, sponsorCategories, onSponsorCategory: toggleSponsorCategory,
+								onSkipPromotions: (enabled) => { setSkipPromotions(enabled); remember("sponsorblock", enabled); },
+							}}
+							automix={{ lastMix, stats: mixInfo, onRate: rateMix, onOpen: () => go("mix"), onChangeModel: () => setMixInfo(automixStats()) }}
+							lyrics={lyricPrefs}
+							onLyrics={patchLyricPrefs}
+							updates={updates}
+							syncAvailable={syncAvailable}
+							onNotice={setNotice}
+						/>
 					)}
 				</main>
 			</div>

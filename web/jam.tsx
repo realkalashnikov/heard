@@ -6,9 +6,10 @@ import {
 	SignOut,
 	Trophy,
 	UsersThree,
-} from "@phosphor-icons/react";
+} from "./icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
+import { PageHeading } from "./browse";
 import {
 	type KaraokeScoreEntry,
 	readKaraokeRanking,
@@ -215,13 +216,17 @@ export function useJam(opts: {
 		[room, memberId, displayName],
 	);
 
-	// Auto-join via #jam=CODE URL hash
 	useEffect(() => {
-		const m = location.hash.match(/^#jam=([A-Za-z0-9]{4,12})$/i);
-		if (m?.[1] && !room) {
-			void joinRoom(m[1]);
+		function acceptInvite() {
+			const code = location.hash.match(/^#jam=([A-Za-z0-9]{4,12})$/i)?.[1];
+			if (!code) return;
 			history.replaceState(null, "", location.pathname + location.search);
+			if (!room) void joinRoom(code);
+			else if (room.code !== code.toUpperCase()) setError(`Saia desta sala antes de entrar na sala ${code.toUpperCase()}.`);
 		}
+		acceptInvite();
+		window.addEventListener("hashchange", acceptInvite);
+		return () => window.removeEventListener("hashchange", acceptInvite);
 	}, [joinRoom, room]);
 
 	const roomCode = room?.code;
@@ -351,99 +356,76 @@ export function JamPanel({
 	}
 
 	return (
-		<div className="jam-page">
-			<div className="page-head">
-				<div>
-					<span className="kicker">
-						<UsersThree size={14} weight="bold" /> SESSÃO AO VIVO
-					</span>
-					<h1>Jam & Karaokê</h1>
-					<p className="queue-recs-sub">
-						Ouçam sincronizados, montem a fila juntos e disputem no ranking de
-						Karaokê. Microfone 100% local — ninguém na sala ouve sua voz, só a
-						pontuação.
-					</p>
-				</div>
-				{jam.room && (
-					<div className="connection-actions">
-						<button type="button" className="pill accent" onClick={copyInvite}>
-							<Copy size={15} /> {jam.room.code}
-						</button>
-						<button
-							type="button"
-							className="pill quiet"
-							onClick={() => void jam.leaveRoom()}
-						>
-							<SignOut size={15} /> Sair
-						</button>
-					</div>
-				)}
-			</div>
+		<div className="service-page jam-page">
+			<PageHeading title="Jam" description="Ouçam juntos, compartilhem a fila e disputem no Karaokê." />
 
 			{!jam.room ? (
-				<div className="jam-setup">
-					<section className="settings-card">
-						<h3>Seu apelido</h3>
-						<input
-							type="text"
-							className="text-field"
-							placeholder="Como você aparece na sala"
-							value={jam.nickname}
-							onChange={(e) => jam.setNickname(e.target.value)}
-							maxLength={32}
-						/>
-						<div className="connection-actions">
+				<section className="service-surface jam-setup" aria-labelledby="jam-together" aria-busy={jam.busy}>
+					<div className="service-intro">
+						<span className="service-mark" data-service="jam"><UsersThree weight="fill" /></span>
+						<div><h2 id="jam-together">Música em companhia</h2><p>Comece uma sessão ou entre com o código de um amigo.</p></div>
+					</div>
+					<div className="service-fields">
+						<label htmlFor="jam-name">Seu apelido</label>
+						<div className="service-input-row">
+							<input id="jam-name" type="text" className="field" value={jam.nickname}
+								onChange={(event) => jam.setNickname(event.target.value)} maxLength={32} disabled={jam.busy} />
 							<button
 								type="button"
 								className="pill accent"
 								disabled={jam.busy}
 								onClick={() => void jam.createRoom()}
 							>
-								<Plus size={16} weight="bold" /> Criar sala Jam
+								<Plus size={16} weight="bold" /> Criar sala
 							</button>
 						</div>
-					</section>
-
-					<section className="settings-card">
-						<h3>Entrar com código</h3>
+					</div>
+					<div className="service-fields">
+						<label htmlFor="jam-code">Código do convite</label>
 						<form
-							className="connection-actions"
+							className="service-input-row"
 							onSubmit={(e) => {
 								e.preventDefault();
 								void jam.joinRoom(codeInput);
 							}}
 						>
 							<input
+								id="jam-code"
 								type="text"
-								className="text-field"
+								className="field invite-code"
 								placeholder="Ex.: HRD4K9"
+								spellCheck={false}
+								autoComplete="off"
 								value={codeInput}
 								onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-								maxLength={10}
+								maxLength={12}
+								disabled={jam.busy}
 							/>
 							<button
 								type="submit"
 								className="pill"
-								disabled={jam.busy || codeInput.trim().length < 4}
+								disabled={jam.busy || !/^[A-Z0-9]{4,12}$/.test(codeInput.trim())}
 							>
 								Entrar
 							</button>
 						</form>
-						{jam.error && <p className="settings-note">{jam.error}</p>}
-					</section>
-				</div>
+					</div>
+					{jam.busy && <output className="service-note">Conectando à sala…</output>}
+				</section>
 			) : (
 				<div className="jam-active">
-					<section className="settings-card">
-						<div className="account-head">
-							<span className="kicker">
-								SALA {jam.room.code} · {jam.room.members.length}{" "}
-								{jam.room.members.length === 1 ? "pessoa" : "pessoas"}
-							</span>
-							<span className="status-pill online">
-								<span className="status-dot" />{" "}
-								{jam.isHost ? "Você é o host" : "Sincronizado"}
-							</span>
+					<section className="service-surface">
+						<div className="service-intro">
+							<span className="service-mark" data-service="jam"><UsersThree weight="fill" /></span>
+							<div>
+								<h2>Sala <span className="invite-code">{jam.room.code}</span></h2>
+								<p>{jam.isHost ? "Você é o anfitrião" : "Você está na sala"} · {jam.room.members.length}{" "}
+									{jam.room.members.length === 1 ? "pessoa" : "pessoas"}</p>
+							</div>
+						</div>
+						<div className="service-actions">
+							<button type="button" className="pill accent" onClick={copyInvite}><Copy /> Copiar convite</button>
+							<button type="button" className="pill quiet" onClick={() => void jam.leaveRoom()}><SignOut /> Sair da sala</button>
 						</div>
 						<div className="jam-members">
 							{jam.room.members.map((m) => (
@@ -462,7 +444,7 @@ export function JamPanel({
 								</span>
 							))}
 						</div>
-						{jam.room.track && (
+						{jam.room.track ? (
 							<div className="jam-now">
 								<Art entry={jam.room.track} />
 								<div className="names">
@@ -473,18 +455,19 @@ export function JamPanel({
 									type="button"
 									className="pill accent"
 									onClick={onOpenKaraoke}
+									disabled={!currentTrack}
 								>
 									<Microphone size={15} weight="fill" /> Cantar juntos
 								</button>
 							</div>
-						)}
+						) : <p className="service-note">A faixa da sessão aparece aqui quando o anfitrião começar a tocar.</p>}
 					</section>
 
 					{jam.room.scores.length > 0 && (
-						<section className="settings-card">
-							<h3>
+						<section className="service-surface">
+							<h2>
 								<Trophy size={16} weight="fill" /> Ranking da sala
-							</h3>
+							</h2>
 							<ol className="karaoke-board">
 								{jam.room.scores.slice(0, 10).map((s, idx) => (
 									<li key={`${s.memberId}:${s.trackId}`}>
@@ -505,11 +488,11 @@ export function JamPanel({
 				</div>
 			)}
 
-			<section className="settings-card">
-				<div className="account-head">
-					<h3>
-						<Trophy size={16} weight="fill" /> Seus recordes de Karaokê
-					</h3>
+			{jam.error && <p className="service-note" role="alert">{jam.error}</p>}
+
+			<section className="service-surface">
+				<div className="section-heading">
+					<h2>Seus recordes de Karaokê</h2>
 					{currentTrack && (
 						<button
 							type="button"
@@ -521,9 +504,8 @@ export function JamPanel({
 					)}
 				</div>
 				{personalScores.length === 0 ? (
-					<p className="settings-note">
-						Ative o microfone de pontuação no modo Karaokê para registrar seus
-						recordes.
+					<p className="service-note">
+						Ative a pontuação no Karaokê para registrar seu primeiro recorde. Sua voz fica no dispositivo.
 					</p>
 				) : (
 					<ol className="karaoke-board">

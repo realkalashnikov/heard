@@ -1,15 +1,12 @@
 import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
-	ArrowRight,
-	CaretLeft,
-	CaretRight,
 	Heart,
 	MusicNotes,
 	Play,
 	Queue,
 	SpinnerGap,
-} from "@phosphor-icons/react";
+} from "./icons";
 import {
 	clock,
 	type Entry,
@@ -17,13 +14,11 @@ import {
 	upgradeCoverUrl,
 } from "../packages/core/src/catalog";
 
-const rawApiOrigin = import.meta.env.VITE_API_ORIGIN?.replace(/\/+$/, "") || "";
-// Never bake a local dev server URL from .env.local into production/Tauri builds.
-const configuredApiOrigin =
-	import.meta.env.PROD &&
-	/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawApiOrigin)
-		? ""
-		: rawApiOrigin;
+const rawApiOrigin = import.meta.env.VITE_API_ORIGIN?.trim().replace(/\/+$/, "") || "";
+// Vite already serves /api on its own port. A saved loopback port must not override
+// that middleware or end up in a static/Tauri release.
+const configuredApiOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(rawApiOrigin)
+	? "" : rawApiOrigin;
 
 export const hosted =
 	configuredApiOrigin || "https://realkalashnikov-heard.vercel.app";
@@ -44,6 +39,21 @@ export function streamUrl(videoId: string, codec: "opus" | "aac" = "opus") {
 	return `${backend}/api/stream?id=${encodeURIComponent(videoId)}${codec === "aac" ? "&codec=aac" : ""}`;
 }
 
+type CatalogData = { entries: Entry[]; sections?: { title: string; entries: Entry[] }[] };
+
+export async function fetchCatalog(params: string, options?: Pick<RequestInit, "cache" | "signal">): Promise<CatalogData> {
+	const path = params === "home" ? "feed=home" : params;
+	const response = await fetch(`${backend}/api/music?${path}`, options);
+	if (response.status === 502) throw new Error("O YouTube Music não respondeu. Tente novamente em instantes.");
+	if (!response.ok) throw new Error("O catálogo não está disponível agora.");
+	const payload = await response.json().catch(() => null) as Partial<CatalogData> | null;
+	if (!Array.isArray(payload?.entries) && !Array.isArray(payload?.sections)) {
+		throw new Error("O catálogo retornou uma resposta inválida.");
+	}
+	const sections = Array.isArray(payload.sections) ? payload.sections : undefined;
+	return { entries: Array.isArray(payload.entries) ? payload.entries : sections?.flatMap((section) => section.entries ?? []) ?? [], sections };
+}
+
 export function useCatalog(params: string | null) {
 	const [data, setData] = useState<{
 		query: string | null;
@@ -56,36 +66,23 @@ export function useCatalog(params: string | null) {
 		if (params === null) return;
 		const controller = new AbortController();
 		setData({ query: null, entries: [], error: "" });
-		const path =
-			params === "home" ? "/api/music?feed=home" : `/api/music?${params}`;
-		void fetch(`${backend}${path}`, {
+		void fetchCatalog(params, {
 			signal: controller.signal,
 			cache: retry ? "reload" : "default",
 		})
-			.then(async (r) => {
-				if (!r.ok) throw new Error();
-				const payload = await r.json();
-				if (!Array.isArray(payload.entries) && !Array.isArray(payload.sections))
-					throw new Error();
+			.then((payload) => {
 				if (!controller.signal.aborted)
-					setData({
-						query: params,
-						entries:
-							payload.entries ??
-							payload.sections.flatMap(
-								(section: { entries?: Entry[] }) => section.entries ?? [],
-							),
-						sections: payload.sections,
-						error: "",
-					});
+					setData({ query: params, ...payload, error: "" });
 			})
-			.catch(() => {
+			.catch((error: unknown) => {
 				if (!controller.signal.aborted)
 					setData({
 						query: params,
 						entries: [],
 						sections: undefined,
-						error: "Não foi possível consultar o YouTube Music.",
+						error: error instanceof TypeError
+							? "Não foi possível conectar ao catálogo."
+							: (error instanceof Error && error.message) || "Não foi possível consultar o catálogo.",
 					});
 			});
 		return () => controller.abort();
@@ -122,7 +119,7 @@ export function Art({
 					onError={() => setFailed(url)}
 				/>
 			) : (
-				<MusicNotes weight="duotone" aria-hidden="true" />
+				<MusicNotes />
 			)}
 		</span>
 	);
@@ -144,18 +141,20 @@ export type Actions = {
 export function Rows({
 	entries,
 	actions,
+	onPick,
 }: {
 	entries: Entry[];
 	actions: Actions;
+	onPick?: (index: number) => void;
 }) {
 	return (
 		<ul className="songs">
-			{entries.map((entry) => (
-				<li key={entry.id}>
+			{entries.map((entry, index) => (
+				<li key={onPick ? `${entry.id}:${index}` : entry.id}>
 					<button
 						type="button"
 						className="song-link"
-						onClick={() => actions.open(entry)}
+						onClick={() => onPick ? onPick(index) : actions.open(entry)}
 						aria-label={`${entry.kind === "song" ? "Tocar" : "Abrir"} ${entry.title}, ${entry.artist}`}
 					>
 						<Art entry={entry} />
@@ -171,7 +170,7 @@ export function Rows({
 							</small>
 						</span>
 					</button>
-					{entry.kind === "song" ? (
+					{entry.kind === "song" && (
 						<>
 							<span className="time">
 								{entry.seconds ? clock(entry.seconds) : "—"}
@@ -196,15 +195,6 @@ export function Rows({
 								<Queue />
 							</button>
 						</>
-					) : (
-						<button
-							type="button"
-							className="icon"
-							aria-label={`Ver ${entry.title}`}
-							onClick={() => actions.open(entry)}
-						>
-							<ArrowRight />
-						</button>
 					)}
 				</li>
 			))}
@@ -271,75 +261,20 @@ function AlbumCard({
 }
 
 export function Shelf({
+	label,
 	entries,
 	onOpen,
 }: {
+	label: string;
 	entries: Entry[];
 	onOpen: (entry: Entry) => void;
 }) {
-	const trackRef = useRef<HTMLDivElement>(null);
-	const [canPrev, setCanPrev] = useState(false);
-	const [canNext, setCanNext] = useState(false);
-
-	const measure = useCallback(() => {
-		const el = trackRef.current;
-		if (!el) return;
-		setCanPrev(el.scrollLeft > 8);
-		setCanNext(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
-	}, []);
-
-	useEffect(() => {
-		const el = trackRef.current;
-		if (!el || !entries.length) {
-			setCanPrev(false);
-			setCanNext(false);
-			return;
-		}
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(el);
-		return () => observer.disconnect();
-	}, [entries, measure]);
-
-	function scroll(direction: -1 | 1) {
-		const el = trackRef.current;
-		if (!el) return;
-		el.scrollBy({
-			left: direction * Math.max(240, el.clientWidth * 0.78),
-			behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-		});
-	}
-
 	return (
-		<div className="shelf">
-			<button
-				type="button"
-				className="shelf-arrow left"
-				aria-label="Rolar para a esquerda"
-				disabled={!canPrev}
-				onClick={() => scroll(-1)}
-			>
-				<CaretLeft weight="bold" />
-			</button>
-			<div
-				ref={trackRef}
-				className="shelf-track"
-				onScroll={measure}
-			>
-				{entries.map((entry) => (
-					<AlbumCard key={entry.id} entry={entry} onOpen={onOpen} />
-				))}
-			</div>
-			<button
-				type="button"
-				className="shelf-arrow right"
-				aria-label="Rolar para a direita"
-				disabled={!canNext}
-				onClick={() => scroll(1)}
-			>
-				<CaretRight weight="bold" />
-			</button>
-		</div>
+		<ul className="shelf-track" aria-label={label}>
+			{entries.map((entry) => (
+				<li key={entry.id}><AlbumCard entry={entry} onOpen={onOpen} /></li>
+			))}
+		</ul>
 	);
 }
 
@@ -359,16 +294,16 @@ export function Albums({
 	);
 }
 
-export function Feature({ entry, label, open }: { entry: Entry; label?: string; open: () => void }) {
+export function Feature({ entry, label, open, editorial = false }: { entry: Entry; label: string; open: () => void; editorial?: boolean }) {
 	return (
-		<article className={label ? "feature editorial" : "feature top-result"}>
-			{label && entry.cover && <img className="feature-wash" alt="" src={entry.cover} />}
+		<article className={editorial ? "feature editorial" : "feature top-result"}>
+			{editorial && entry.cover && <img className="feature-wash" alt="" src={entry.cover} />}
 			<div className="feature-copy">
-				<span className="kicker">{label ?? "Melhor resultado"}</span>
+				<span className="kicker">{label}</span>
 				<h2>{entry.title}</h2>
 				<p>{entry.artist}</p>
 				<button className="pill accent" type="button" onClick={open}>
-					{entry.kind === "song" ? <Play weight="fill" size={15} /> : <ArrowRight size={16} />}
+					{entry.kind === "song" && <Play weight="fill" size={15} />}
 					{entry.kind === "song" ? "Reproduzir" : entry.kind === "artist" ? "Ver artista" : entry.playlistId ? "Abrir playlist" : "Ver álbum"}
 				</button>
 			</div>

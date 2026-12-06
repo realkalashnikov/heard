@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
 import {
 	DEFAULT_SPONSOR_CATEGORIES,
@@ -11,9 +11,11 @@ import {
 import { analyzeEntry, type HeardMix, planMix } from "./automix";
 import { readPreference, remember } from "./library";
 import {
+	bpmMatchRate,
+	bufferedSeconds,
 	type PreparedDeck,
 	prepare,
-	tailMeter,
+	scheduleTransition,
 	type Transition,
 } from "./transition";
 
@@ -99,16 +101,6 @@ let pendingRestore: { key: string; position: number; playing: boolean } | null =
 		};
 	})();
 
-function bpmMatchRate(bpmA: number, bpmB: number) {
-	if (!bpmA || !bpmB) return 1;
-	const candidates = [bpmA / bpmB, (2 * bpmA) / bpmB, bpmA / (2 * bpmB)];
-	let best = candidates[0];
-	for (const c of candidates) {
-		if (Math.abs(c - 1) < Math.abs(best - 1)) best = c;
-	}
-	return Math.max(0.92, Math.min(1.08, best));
-}
-
 export type Transport = {
 	position(): number;
 	pause(): void;
@@ -127,7 +119,7 @@ export type DeckProps = {
 	itemKey: string;
 	next?: QueueItem;
 	transition: Transition;
-	onAdvance: (key: string) => void;
+	onAdvance: (key: string, handoff?: TransportEvent) => void;
 	onMix: (mix: HeardMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
@@ -159,11 +151,8 @@ export function AudioDeck({
 		deck: ReturnType<typeof prepare>;
 	} | null>(null);
 	const tail = useRef<{
-		deck: ReturnType<typeof prepare>;
-		duration: number;
-		mix: HeardMix | null;
-		startedAt: number;
-		audioClock: boolean;
+		deck: PreparedDeck;
+		fade: ReturnType<typeof scheduleTransition>;
 	} | null>(null);
 	const plan = useRef({ next, transition, onAdvance, onMix });
 	plan.current = { next, transition, onAdvance, onMix };
@@ -225,6 +214,9 @@ export function AudioDeck({
 		spare.current = null;
 		const audio = deck.audio;
 		deck.setVocalLevel(latest.current.vocalLevel);
+		if (plan.current.transition !== "gapless" || latest.current.vocalLevel < 0.99) {
+			deck.warmFx();
+		}
 		const restore =
 			!hotDeck && pendingRestore?.key === itemKey ? pendingRestore : null;
 		if (restore) pendingRestore = null;
@@ -237,12 +229,25 @@ export function AudioDeck({
 			unlockGesture = null;
 		};
 		const tryAutoPlay = () => {
+			if (
+				plan.current.transition !== "gapless" ||
+				latest.current.vocalLevel < 0.99
+			) {
+				deck.warmFx();
+			}
 			void audio.play().catch(() => {
 				emit("paused");
 				if (restore?.playing && !unlockGesture) {
 					unlockGesture = () => {
 						clearUnlock();
-						if (active) void audio.play().catch(() => {});
+						if (!active) return;
+						if (
+							plan.current.transition !== "gapless" ||
+							latest.current.vocalLevel < 0.99
+						) {
+							deck.warmFx();
+						}
+						void audio.play().catch(() => {});
 					};
 					window.addEventListener("pointerdown", unlockGesture, { once: true });
 					window.addEventListener("keydown", unlockGesture, { once: true });
@@ -257,56 +262,57 @@ export function AudioDeck({
 			});
 		};
 		let advancing = false;
+		let pendingHandoff: { deck: PreparedDeck } | null = null;
 		let plannedKey = "";
 		let nativePlan: HeardMix | null = null;
-		let spareCueAppliedKey = "";
 		let preanalyzedSelf = false;
-		let meter: ReturnType<typeof tailMeter> = null;
-		let measured = false;
+		let waitTimer = 0;
+		let buffering = false;
 		let volumeLevel = latest.current.volume / 100;
 		let fadeRaf = 0;
+		function clearWait() {
+			if (waitTimer) {
+				window.clearTimeout(waitTimer);
+				waitTimer = 0;
+			}
+		}
 
-		function finishFade() {
+		function cancelHandoff() {
+			const handoff = pendingHandoff;
+			pendingHandoff = null;
+			handoff?.deck.audio.pause();
+		}
+
+		function finishFade(interrupted = false) {
 			if (fadeRaf) {
 				cancelAnimationFrame(fadeRaf);
 				fadeRaf = 0;
 			}
-			fading?.deck.close();
+			if (!fading) return;
+			fading.deck.close();
 			fading = null;
-			deck.clearMixEffect();
-			deck.setGain(volumeLevel);
+			if (interrupted) deck.clearMixEffect();
+			deck.glideGain(1, interrupted ? 0.06 : 1.8);
 		}
 
-		function stepFallbackFade() {
+		function updateFade() {
 			if (!active || !fading) {
 				fadeRaf = 0;
 				return;
 			}
-			const elapsed = (performance.now() - fading.startedAt) / 1000;
-			const fraction = Math.min(1, Math.max(0, elapsed / fading.duration));
-			if (!fading.audioClock) {
-				const targetB = volumeLevel * (fading.mix?.gain_b ?? 1);
-				deck.setGain(targetB * Math.sin((fraction * Math.PI) / 2));
-				fading.deck.setGain(volumeLevel * Math.cos((fraction * Math.PI) / 2));
-			}
-			// Keep outgoing tail slightly past curve end so echo/reverb decays naturally
-			const tailMargin =
-				fading.mix &&
-				(fading.mix.style === "echo_out" || fading.mix.style === "reverb_wash")
-					? 0.9
-					: 0.12;
-			if (elapsed >= fading.duration + tailMargin || fading.deck.audio.ended) {
+			if (fading.fade.update().finished) {
 				finishFade();
 				return;
 			}
-			fadeRaf = requestAnimationFrame(stepFallbackFade);
+			fadeRaf = requestAnimationFrame(updateFade);
 		}
 
 		if (fading) {
-			fadeRaf = requestAnimationFrame(stepFallbackFade);
+			fadeRaf = requestAnimationFrame(updateFade);
 		} else {
-			deck.setGain(volumeLevel);
+			deck.setGain(1);
 		}
+		deck.setOutputLevel(volumeLevel);
 		let ready = false;
 		let rawSponsor: unknown = null;
 		let segments: SponsorSegment[] = [];
@@ -360,7 +366,9 @@ export function AudioDeck({
 
 		syncVolumeRef.current = (value: number) => {
 			volumeLevel = Math.max(0, Math.min(1, value / 100));
-			if (!fading) deck.setGain(volumeLevel);
+			deck.setOutputLevel(volumeLevel);
+			fading?.deck.setOutputLevel(volumeLevel);
+			pendingHandoff?.deck.setOutputLevel(volumeLevel);
 		};
 		syncVocalRef.current = (value: number) => {
 			deck.setVocalLevel(value);
@@ -370,21 +378,24 @@ export function AudioDeck({
 		controls.current = {
 			position: () => audio.currentTime,
 			pause: () => {
-				finishFade();
+				cancelHandoff();
+				finishFade(true);
 				audio.pause();
 			},
 			resume: () => {
+				if (plan.current.transition !== "gapless" || latest.current.vocalLevel < 0.99) deck.warmFx();
 				void audio.play().catch(() => emit("paused"));
 			},
 			seek: (seconds) => {
-				finishFade();
+				cancelHandoff();
+				finishFade(true);
 				const dur = durationOf();
 				audio.currentTime = Math.max(
 					0,
 					dur > 0 ? Math.min(seconds, dur) : seconds,
 				);
 				checkSkip();
-				emit(audio.paused ? "paused" : "playing");
+				emit(audio.paused ? "paused" : audio.readyState < 3 ? "loading" : "playing");
 			},
 			volume: (value) => {
 				syncVolumeRef.current?.(value);
@@ -399,9 +410,11 @@ export function AudioDeck({
 					dur > 0 ? Math.min(restore.position, Math.max(0, dur - 1)) : restore.position;
 			}
 			refreshSegments();
-			emit(audio.paused ? (ready ? "paused" : "loading") : "playing");
+			if (!ready || buffering) emit("loading");
+			else if (audio.paused) emit("paused");
 		};
 		const onCanPlay = () => {
+			clearWait();
 			if (restore && !restoreApplied && restore.position > 0.5) {
 				restoreApplied = true;
 				const dur = durationOf();
@@ -418,87 +431,102 @@ export function AudioDeck({
 			}
 		};
 		const onPlaying = () => {
+			clearWait();
+			buffering = false;
 			ready = true;
 			clearUnlock();
 			persistNow(true);
 			emit("playing");
 		};
-		const onWaiting = () => emit("loading");
+		const onWaiting = () => {
+			if (buffering || waitTimer) return;
+			waitTimer = window.setTimeout(() => {
+				waitTimer = 0;
+				if (!audio.paused && !audio.ended && audio.readyState < 3) {
+					buffering = true;
+					emit("loading");
+				}
+			}, 250);
+		};
 		const onPause = () => {
+			clearWait();
+			buffering = false;
 			if (!audio.ended) {
 				persistNow(false);
 				emit("paused");
 			}
 		};
-		function advance(overlap: number, plannedMix: HeardMix | null = null) {
+		function advance(overlap: number, mix: HeardMix | null = null) {
 			const next = plan.current.next;
+			if (pendingHandoff) return true;
 			if (!next || spare.current?.key !== next.key || advancing) return false;
 			const incomingDeck = spare.current.deck;
-			if (overlap > 0 && incomingDeck.audio.readyState < 3) return false;
-			const activeMix =
-				plan.current.transition === "automix" &&
-				plannedMix &&
-				plannedKey === next.key
-					? plannedMix
-					: null;
-			let usedAudioClock = false;
-			if (incomingDeck.audio.readyState >= 3) {
-				incomingDeck.setVocalLevel(latest.current.vocalLevel);
-				if (
-					overlap > 0 &&
-					activeMix &&
-					activeMix.cue_in > 0 &&
-					spareCueAppliedKey !== next.key &&
-					Number.isFinite(incomingDeck.audio.duration) &&
-					incomingDeck.audio.duration > overlap + activeMix.cue_in + 2
-				) {
-					incomingDeck.audio.currentTime = activeMix.cue_in;
+			const incoming = incomingDeck.audio;
+			const gapless = overlap <= 0;
+			if (gapless) {
+				finishFade(true);
+				if (incoming.currentTime > 0.035) incoming.currentTime = 0;
+			}
+			function advanceWithoutOverlap() {
+				advancing = true;
+				plan.current.onAdvance(incomingKey);
+				return true;
+			}
+			const incomingKey = next.key;
+			if (incoming.readyState < 3 || incoming.seeking || incoming.error) {
+				return gapless && advanceWithoutOverlap();
+			}
+			const rate = mix?.bpm_match && mix.style !== "vinyl_brake"
+				? bpmMatchRate(mix.bpm_a, mix.bpm_b) : 1;
+			const seconds = Math.min(overlap, (incoming.duration - incoming.currentTime - 0.15) / rate);
+			if (!gapless && (!Number.isFinite(seconds) || seconds <= 0.08
+				|| (incoming.readyState < 4 && bufferedSeconds(incoming) < seconds * rate))) return false;
+			const mode = plan.current.transition;
+			const handoff = { deck: incomingDeck };
+			pendingHandoff = handoff;
+			incomingDeck.setVocalLevel(latest.current.vocalLevel);
+			incomingDeck.setOutputLevel(volumeLevel);
+			incomingDeck.setGain(gapless ? 1 : 0);
+			incomingDeck.rampRate(rate, rate, 0);
+			void incoming.play().then(() => {
+				if (pendingHandoff !== handoff) return;
+				pendingHandoff = null;
+				if ((!audio.ended && (audio.paused || audio.seeking)) || plan.current.next?.key !== incomingKey || plan.current.transition !== mode) {
+					incoming.pause();
+					if (audio.ended) onEnded();
+					return;
 				}
-				if (overlap > 0) {
-					const peakIn = volumeLevel * (activeMix?.gain_b ?? 1);
-					const outScheduled = deck.scheduleFade("out", volumeLevel, overlap);
-					const inScheduled = incomingDeck.scheduleFade("in", peakIn, overlap);
-					usedAudioClock = outScheduled && inScheduled;
-					if (!usedAudioClock) {
-						incomingDeck.setGain(0);
-					}
-					const style =
-						activeMix?.style ??
-						(plan.current.transition === "automix"
-							? meter?.quiet()
-								? "reverb_wash"
-								: "lowpass_sweep"
-							: "clean");
-					const beatMs = activeMix?.beat_ms ?? 500;
-					deck.applyMixEffect("outgoing", style, overlap, beatMs, volumeLevel);
-					incomingDeck.applyMixEffect("incoming", style, overlap, beatMs, peakIn);
-					if (activeMix?.bpm_match && activeMix.style !== "vinyl_brake") {
-						incomingDeck.rampRate(
-							bpmMatchRate(activeMix.bpm_a, activeMix.bpm_b),
-							1,
-							overlap + 1.5,
-							true,
-						);
-					}
-					if (activeMix) {
-						plan.current.onMix(activeMix);
-					}
+				const left = durationOf() - audio.currentTime - 0.02;
+				advancing = true;
+				if (!gapless && left > 0.08) {
+					const style = mix?.style ?? (mode === "automix"
+						? (deck.isQuiet() ? "reverb_wash" : "lowpass_sweep") : undefined);
+					tail.current = {
+						deck,
+						fade: scheduleTransition(deck, incomingDeck, {
+							seconds: Math.min(seconds, left),
+							gainB: mix?.gain_b ?? 1,
+							style,
+							beatMs: mix?.beat_ms ?? 500,
+							rate,
+						}),
+					};
+					if (mix) plan.current.onMix(mix);
 				} else {
-					incomingDeck.setGain(volumeLevel);
+					incomingDeck.setGain(1);
+					incomingDeck.rampRate(1, 1, 0);
 				}
-				void incomingDeck.audio.play().catch(() => {});
-			}
-			advancing = true;
-			if (overlap > 0) {
-				tail.current = {
-					deck,
-					duration: overlap,
-					mix: activeMix,
-					startedAt: performance.now(),
-					audioClock: usedAudioClock,
-				};
-			}
-			plan.current.onAdvance(next.key);
+				plan.current.onAdvance(incomingKey, {
+					status: "playing", position: incoming.currentTime,
+					duration: Number.isFinite(incoming.duration) ? incoming.duration : next.track.seconds,
+				});
+			}).catch(() => {
+				if (pendingHandoff !== handoff) return;
+				pendingHandoff = null;
+				if (!audio.ended) return;
+				if (gapless && plan.current.next?.key === incomingKey) advanceWithoutOverlap();
+				else onEnded();
+			});
 			return true;
 		}
 		const onEnded = () => {
@@ -522,8 +550,6 @@ export function AudioDeck({
 		audio.addEventListener("ended", onEnded);
 		audio.addEventListener("error", onError);
 		audio.addEventListener("timeupdate", onTimeUpdate);
-
-		emit("loading");
 
 		if (track.source === "youtube") {
 			if (
@@ -562,15 +588,16 @@ export function AudioDeck({
 		window.addEventListener("beforeunload", onPageHide);
 
 		if (audio.error) onError();
-		else if (hotDeck) {
+		else if (hotDeck && audio.paused && audio.readyState >= 2) {
 			ready = true;
-			emit(audio.paused ? "paused" : "playing");
+			emit("paused");
 		} else if (!audio.paused && audio.readyState >= 3) onPlaying();
 		else if (audio.readyState >= 3) onCanPlay();
+		else emit("loading");
 
 		let saveTick = 0;
 		const timer = window.setInterval(() => {
-			if (!audio.paused && !audio.ended) {
+			if (!audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 3 && !buffering && !advancing) {
 				// Persist session every ~10s instead of 1s to avoid main-thread localStorage stutters
 				saveTick = (saveTick + 1) % 40;
 				if (saveTick === 0) persistNow(true);
@@ -605,62 +632,35 @@ export function AudioDeck({
 						.catch(() => {});
 				}
 				if (next && next.key !== spare.current?.key && remaining <= 35) {
+					cancelHandoff();
 					spare.current?.deck.close();
 					spare.current = { key: next.key, deck: prepare(next.track) };
-					spareCueAppliedKey = "";
 				}
-				if (
-					spare.current &&
-					transition !== "gapless" &&
-					spare.current.deck.audio.readyState >= 1
-				) {
-					if (spare.current.deck.audio.readyState >= 3) {
-						spare.current.deck.warmFx();
-					}
-					// Pre-seek incoming track ahead of time so cue_in never causes a re-buffer gap during crossfade
-					if (
-						nativePlan &&
-						plannedKey === spare.current.key &&
-						spareCueAppliedKey !== spare.current.key &&
-						nativePlan.cue_in > 0.15 &&
-						Number.isFinite(spare.current.deck.audio.duration) &&
-						spare.current.deck.audio.duration >
-							nativePlan.seconds + nativePlan.cue_in + 2
-					) {
-						spare.current.deck.audio.currentTime = nativePlan.cue_in;
-						spareCueAppliedKey = spare.current.key;
-					}
+				const prepared = spare.current;
+				const incoming = prepared && prepared.key === next?.key ? prepared.deck : undefined;
+				const mix = transition === "automix" && plannedKey === next?.key && nativePlan
+					&& incoming && incoming.audio.duration >= nativePlan.seconds * 1.08 + nativePlan.cue_in
+					? nativePlan : null;
+				if (!pendingHandoff && incoming && incoming.audio.readyState >= 1) {
+					if (transition !== "gapless" && incoming.audio.readyState >= 3) incoming.warmFx();
+					const cue = mix?.cue_in ?? 0;
+					if (Math.abs(incoming.audio.currentTime - cue) > 0.035) incoming.audio.currentTime = cue;
 				}
 				if (
 					next &&
 					!fading &&
 					transition !== "gapless" &&
 					remaining > 0 &&
-					remaining <= Math.min(20, audio.duration / 3)
+					remaining <= 25
 				) {
-					if (transition === "automix" && !measured) {
-						measured = true;
-						try {
-							meter = tailMeter(audio);
-						} catch {
-							/* WebView without an audio tap */
-						}
-					}
-					if (
-						transition === "automix" &&
-						nativePlan &&
-						plannedKey === next.key
-					) {
-						const triggerAt = Math.min(
-							audio.duration / 3,
-							nativePlan.seconds + nativePlan.cue_out,
-						);
-						const overlap = Math.min(nativePlan.seconds, remaining);
-						if (remaining <= triggerAt && advance(overlap, nativePlan)) return;
+					if (mix) {
+						const triggerAt = mix.seconds + mix.cue_out;
+						const overlap = Math.min(mix.seconds, remaining);
+						if (remaining <= triggerAt && advance(overlap, mix)) return;
 					} else {
 						const windowSec =
-							transition === "automix" ? (meter?.quiet() ? 8 : 6) : 4;
-						if (remaining <= windowSec && advance(remaining)) return;
+							transition === "automix" ? (deck.isQuiet() ? 8 : 6) : 4;
+						if (remaining <= Math.min(windowSec, audio.duration / 3) && advance(remaining)) return;
 					}
 				}
 				emit("playing");
@@ -669,7 +669,9 @@ export function AudioDeck({
 
 		return () => {
 			active = false;
+			cancelHandoff();
 			clearUnlock();
+			clearWait();
 			if (fadeRaf) cancelAnimationFrame(fadeRaf);
 			window.removeEventListener("pagehide", onPageHide);
 			window.removeEventListener("beforeunload", onPageHide);
@@ -688,7 +690,6 @@ export function AudioDeck({
 			audio.removeEventListener("ended", onEnded);
 			audio.removeEventListener("error", onError);
 			audio.removeEventListener("timeupdate", onTimeUpdate);
-			meter?.close();
 			fading?.deck.close();
 			// Keep live deck alive during Vite HMR remounts; only close on actual track change or unload.
 			if (tail.current?.deck !== deck && !import.meta.hot) {
@@ -748,8 +749,8 @@ export function useQueue() {
 			(repeat === "all" && queue.length > 1 ? queue[0] : undefined)
 		);
 	}, [queue, index, current, shuffle, repeat]);
-	function advance(targetKey: string) {
-		setState({ status: "loading", position: 0, duration: 0 });
+	function advance(targetKey: string, handoff?: TransportEvent) {
+		setState(handoff ?? { status: "loading", position: 0, duration: 0 });
 		if (repeat !== "all") {
 			setQueue((previous) => {
 				const targetIdx = previous.findIndex((x) => x.key === targetKey);
@@ -767,26 +768,32 @@ export function useQueue() {
 			return;
 		}
 		controls.current?.pause();
-		setState({ status: "loading", position: 0, duration: 0 });
+		setState(
+			targetKey
+				? { status: "loading", position: 0, duration: 0 }
+				: { status: "paused", position: 0, duration: 0 },
+		);
 		setKey(targetKey);
 	}
 
+	function enqueue(entries: Entry[]) {
+		if (!entries.length) return;
+		const items = entries.map((track) => ({ key: crypto.randomUUID(), track }));
+		setQueue((previous) => {
+			const position = previous.findIndex((item) => item.key === key);
+			const firstAuto = previous.findIndex((item, index) => index > position && item.auto);
+			return firstAuto < 0 ? [...previous, ...items] : [...previous.slice(0, firstAuto), ...items, ...previous.slice(firstAuto)];
+		});
+	}
+
 	function append(track: Entry, now: boolean) {
+		if (!now) {
+			enqueue([track]);
+			return;
+		}
 		const item: QueueItem = { key: crypto.randomUUID(), track };
 		setQueue((previous) => {
 			const pos = previous.findIndex((x) => x.key === key);
-			if (!now) {
-				// Insert manual additions right before auto-recommended tail items
-				const firstAuto = previous.findIndex((x, i) => i > pos && x.auto);
-				if (firstAuto !== -1) {
-					return [
-						...previous.slice(0, firstAuto),
-						item,
-						...previous.slice(firstAuto),
-					];
-				}
-				return [...previous, item];
-			}
 			// Playing a new track directly: keep at most 1 previous item for Back, drop stale auto-queue so fresh recommendations seed immediately, and preserve manual upcoming tracks
 			const prevItem = pos >= 0 ? [previous[pos]] : [];
 			const manualUpcoming = previous
@@ -794,10 +801,10 @@ export function useQueue() {
 				.filter((existing) => !existing.auto && existing.track.id !== track.id);
 			return [...prevItem, item, ...manualUpcoming];
 		});
-		if (now) select(item.key);
+		select(item.key);
 	}
 
-	function appendAuto(entries: Entry[], excludeIds?: ReadonlySet<string>) {
+	const appendAuto = useCallback((entries: Entry[], excludeIds?: ReadonlySet<string>) => {
 		if (!entries.length) return;
 		setQueue((previous) => {
 			const existing = new Set(previous.map((item) => item.track.id));
@@ -813,7 +820,7 @@ export function useQueue() {
 			}
 			return fresh.length ? [...previous, ...fresh] : previous;
 		});
-	}
+	}, []);
 
 	function replaceQueue(entries: Entry[], startIndex = 0) {
 		if (!entries.length) return;
@@ -821,11 +828,9 @@ export function useQueue() {
 			key: crypto.randomUUID(),
 			track,
 		}));
-		controls.current?.pause();
 		setQueue(items);
 		const first = items[Math.max(0, Math.min(startIndex, items.length - 1))];
-		setState({ status: "loading", position: 0, duration: 0 });
-		setKey(first.key);
+		select(first.key);
 	}
 
 	function step(by: number, automatic = false) {
@@ -913,6 +918,7 @@ export function useQueue() {
 		shuffle,
 		repeat,
 		append,
+		enqueue,
 		appendAuto,
 		replaceQueue,
 		select,

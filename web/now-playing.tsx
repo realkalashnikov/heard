@@ -8,9 +8,9 @@ import {
 	SpeakerLow,
 	SpeakerSlash,
 	SpinnerGap,
-	Star,
+	Heart,
 	UsersThree,
-} from "@phosphor-icons/react";
+} from "./icons";
 import { type CSSProperties, type ReactNode, useEffect } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import type { LyricPrefs } from "../packages/core/src/lyrics";
@@ -162,7 +162,7 @@ export function NowPlaying({
 									aria-pressed={saved}
 									onClick={() => onToggleSave(track)}
 								>
-									<Star weight={saved ? "fill" : "regular"} />
+									<Heart weight={saved ? "fill" : "regular"} />
 								</button>
 								<details className="now-menu">
 									<summary className="icon" aria-label="Mais opções da faixa">
@@ -199,9 +199,9 @@ export function NowPlaying({
 					</div>
 
 					<div className="now-controls">
-						<label className="timeline now-timeline">
+						<div className="timeline now-timeline">
 							<span>{clock(position)}</span>
-							<span className="now-mix-tag" aria-hidden="true">
+							<span className="now-mix-tag">
 								{transition === "automix"
 									? mixLabel || "Automix"
 									: transition === "crossfade"
@@ -218,12 +218,13 @@ export function NowPlaying({
 								}
 								min="0"
 								max={duration || 1}
+								step="any"
 								value={Math.min(position, duration || 1)}
 								disabled={!track}
 								onChange={(e) => onSeek(Number(e.target.value))}
 							/>
 							<span>−{clock(Math.max(0, duration - position))}</span>
-						</label>
+						</div>
 
 						<div className="buttons now-buttons">
 							<button
@@ -246,8 +247,9 @@ export function NowPlaying({
 							</button>
 							<button
 								type="button"
-								className="play-button now-play-button"
-								aria-label={playing ? "Pausar" : "Reproduzir"}
+							className="play-button now-play-button"
+							aria-label={playing ? "Pausar" : "Reproduzir"}
+							aria-busy={loadingAudio}
 								disabled={!queueCount}
 								onClick={onTogglePlay}
 							>
@@ -286,7 +288,7 @@ export function NowPlaying({
 						</div>
 
 						<div className="now-bottom-row">
-							<label className="volume now-volume">
+							<div className="volume now-volume">
 								<button
 									type="button"
 									className="icon"
@@ -313,7 +315,7 @@ export function NowPlaying({
 									className="now-volume-high"
 									aria-hidden="true"
 								/>
-							</label>
+							</div>
 						</div>
 					</div>
 				</div>
