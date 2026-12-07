@@ -1,0 +1,99 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+
+export const scopes = "openid sdk.social_layer_presence";
+const pages = "https://realkalashnikov.github.io";
+export const production = "https://realkalashnikov-heard.vercel.app";
+export const applicationId = () => process.env.DISCORD_APPLICATION_ID || "1576246594586804347";
+export const callback = () => process.env.DISCORD_REDIRECT_URI || `${production}/api/discord`;
+export const hash = (text: string) => createHash("sha256").update(text).digest("base64url");
+export const randomKey = () => randomBytes(32).toString("base64url");
+export const isKey = (value: unknown): value is string => typeof value === "string" && /^[\w-]{43}$/.test(value);
+
+export class PresenceError extends Error {
+	constructor(readonly status: number, message: string) { super(message); }
+}
+
+export function allowedOrigin(origin: string) {
+	return origin === pages || origin === production || origin === new URL(callback()).origin;
+}
+
+export function returnPage(origin: string) {
+	if (!allowedOrigin(origin)) throw new PresenceError(403, "Origem do player desconhecida.");
+	return origin === pages ? `${pages}/heard/?tela=integracoes/discord` : `${origin}/integracoes/discord`;
+}
+
+export function encryptionKey() {
+	const raw = process.env.DISCORD_SESSION_KEY;
+	if (!isKey(raw)) throw new PresenceError(503, "A chave de sessão da presença ainda não foi configurada.");
+	return Buffer.from(raw, "base64url");
+}
+
+export function seal(value: unknown, purpose: string) {
+	const nonce = randomBytes(12);
+	const cipher = createCipheriv("aes-256-gcm", encryptionKey(), nonce);
+	cipher.setAAD(Buffer.from(purpose));
+	const body = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+	return Buffer.concat([nonce, cipher.getAuthTag(), body]).toString("base64url");
+}
+
+export function unseal<T>(value: string, purpose: string): T {
+	const key = encryptionKey();
+	try {
+		const buf = Buffer.from(value, "base64url");
+		const cipher = createDecipheriv("aes-256-gcm", key, buf.subarray(0, 12));
+		cipher.setAAD(Buffer.from(purpose));
+		cipher.setAuthTag(buf.subarray(12, 28));
+		return JSON.parse(Buffer.concat([cipher.update(buf.subarray(28)), cipher.final()]).toString("utf8"));
+	} catch {
+		throw new PresenceError(401, "Sessão inválida. Conecte o Discord novamente.");
+	}
+}
+
+type Grant = { origin: string; challenge: string; expires: number };
+
+export function startAuthorization(origin: string, challenge: string) {
+	returnPage(origin);
+	if (!isKey(challenge)) throw new PresenceError(400, "Pedido de autorização inválido.");
+	const state = seal({ origin, challenge, expires: Date.now() + 600_000 }, "oauth-state");
+	const query = new URLSearchParams({ client_id: applicationId(), response_type: "code", redirect_uri: callback(),
+		scope: scopes, code_challenge_method: "S256", code_challenge: challenge, state });
+	return { url: `https://discord.com/oauth2/authorize?${query}`, state };
+}
+
+export function readGrant(state: string) {
+	if (!state || state.length > 2048) throw new PresenceError(400, "Retorno OAuth2 inválido.");
+	const grant = unseal<Grant>(state, "oauth-state");
+	if (grant.expires <= Date.now()) throw new PresenceError(401, "Pedido expirado. Conecte o Discord novamente.");
+	return grant;
+}
+
+export type Tokens = { access: string; refresh: string; expires: number };
+
+export async function discordToken(params: URLSearchParams, previous?: Tokens, send = fetch): Promise<Tokens> {
+	params.set("client_id", applicationId());
+	if (process.env.DISCORD_CLIENT_SECRET) params.set("client_secret", process.env.DISCORD_CLIENT_SECRET);
+	const response = await send("https://discord.com/api/v10/oauth2/token", {
+		method: "POST", body: params, signal: AbortSignal.timeout(10_000), redirect: "error",
+	});
+	const data = await response.json();
+	if (!response.ok) {
+		if (data.error === "invalid_grant") throw new PresenceError(401, "A autorização expirou ou foi revogada. Conecte o Discord novamente.");
+		if (data.error === "invalid_client") throw new PresenceError(503, "O Discord recusou a configuração OAuth2 do Heard.");
+		throw new PresenceError(503, "O Discord não pôde renovar ou concluir a autorização agora.");
+	}
+	const refresh = data.refresh_token || previous?.refresh;
+	if (data.token_type?.toLowerCase() !== "bearer" || typeof data.access_token !== "string" || !data.access_token ||
+		typeof refresh !== "string" || !refresh || !(data.expires_in > 0) || !Number.isFinite(data.expires_in) ||
+		(!previous || data.scope !== undefined) && !scopes.split(" ").every(s => String(data.scope).split(" ").includes(s))) {
+		throw new PresenceError(403, "O Discord não concedeu os escopos de presença ao Heard.");
+	}
+	return { access: data.access_token, refresh, expires: Date.now() + data.expires_in * 1000 };
+}
+
+export function exchange(origin: string, state: string, verifier: string, code: string, send = fetch) {
+	const grant = readGrant(state);
+	if (grant.origin !== origin || !isKey(verifier) || hash(verifier) !== grant.challenge || !/^[\w.-]{1,512}$/.test(code)) {
+		throw new PresenceError(403, "Conclua a autorização na aba em que conectou o Discord.");
+	}
+	return discordToken(new URLSearchParams({ grant_type: "authorization_code", redirect_uri: callback(), code_verifier: verifier, code }), undefined, send);
+}

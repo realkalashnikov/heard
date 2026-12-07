@@ -25,3 +25,4 @@ src-tauri/gen/android/local.properties
 src-tauri/gen/android/app/tauri.properties
 src-tauri/gen/android/app/proguard-tauri.pro
 .heard-profile.json
+server/discord/runtime/

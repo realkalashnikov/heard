@@ -1,12 +1,24 @@
 # Presença e controles do sistema
 
-## Discord no Windows
-
-O Heard usa o Discord Social SDK com OAuth2 (PKCE) no Windows e salva apenas o refresh token no Cofre do Windows (`Heard.DiscordSocial.RefreshToken`). Para usar um **Application ID** próprio, habilite **Public Client** na aba **OAuth2** do <https://discord.com/developers/applications>, ative o **Discord Social SDK** e adicione o redirect `http://127.0.0.1/callback`. Na página **Discord**, clique em **Conectar Discord** para abrir a autorização no navegador (ou **Reautorizar Discord** para forçar novo consentimento). Ao reabrir o app com presença ligada, a reconexão usa o token salvo em segundo plano.
-
 ## Discord no navegador
 
-No fluxo autenticado, o navegador concede os escopos de presença e o processo do Heard usa o Social SDK para manter a conexão e publicar a atividade. O aplicativo Discord pode ficar fechado. Autorizar uma página web por OAuth2, por si só, não publica Rich Presence. Pages e Vercel não hospedam hoje um processo de presença persistente. Se esse serviço for adotado, precisa de sessão isolada por ouvinte, renovação segura do token e expiração da atividade quando o player parar de enviar estado. A confirmação de ponta a ponta exige observar a atividade com outra conta, mantendo o cliente Discord do ouvinte fechado.
+1. Abra **Discord** no [Pages](https://realkalashnikov.github.io/heard/?tela=integracoes/discord) ou na [Vercel](https://realkalashnikov-heard.vercel.app/integracoes/discord). Clique em **Conectar Discord** e autorize no navegador com a conta de quem vai ouvir. O aplicativo do Discord pode ficar fechado.
+2. Em **Mostrar no perfil**, ative **Ouvindo música**. Na mesma aba, procure [Que Tal](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) e toque o resultado de **Marina Sena, Fleezus**. Durante a reprodução, a música tem prioridade sobre a navegação. Ao pausar, outra atividade habilitada pode tomar seu lugar; se nenhuma se aplicar, o Heard limpa a atividade.
+3. **Conectado** significa que o SDK ficou pronto. **Atividade aceita pelo Discord** indica que o Discord aceitou aquela publicação. Para saber se está visível, confira o perfil por outra conta, com o compartilhamento de atividades habilitado no Discord. **Explorando o Last.fm** pode ser testado com a música pausada na tela Last.fm.
+
+### Como funciona a sessão web
+
+O servidor TypeScript da Vercel troca o código PKCE (`S256`, escopos `openid sdk.social_layer_presence`) e cifra os tokens no Neon. A aba guarda um identificador de sessão do Heard. Um processo Linux do SDK oficial recebe apenas o access token e mantém a conexão de presença. A aba envia um sinal a cada 20 s; o servidor encerra o processo se não receber sinal por 100 s. Ao fechar a aba ou clicar em **Desconectar**, o servidor encerra a conexão do SDK. **Desconectar** também apaga a sessão web no servidor.
+
+Cada conexão da função pode durar até 300 s. A aba tenta reconectar e o servidor renova o token usando a autorização salva. Uma sessão revogada, expirada ou removida exige conectar de novo. Se duas abas usarem a mesma sessão, só uma assume a conexão por vez. O Pages e a Vercel são origens diferentes: use o mesmo site para conectar, tocar e testar a retomada.
+
+**Configuração de hospedagem:** o callback é `https://realkalashnikov-heard.vercel.app/api/discord`. A função precisa de Neon, `DISCORD_SESSION_KEY` (32 bytes aleatórios em base64url), do SDK Linux e de um build com seu SHA-256 conferido. `.env.example` lista os nomes; nenhuma dessas credenciais é `VITE_`. Os builds estáticos não contêm a biblioteca do SDK.
+
+## Discord no aplicativo
+
+Builds que incluem o [Discord Social SDK](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-with-discord) usam PKCE e `Client::Connect` no próprio Heard. No [Developer Portal](https://discord.com/developers/applications), habilite o Social SDK e **Public Client** para o fluxo nativo `GetToken`. Para desktop, cadastre `http://127.0.0.1/callback`; no mobile, `discord-<Application ID>:/authorize/callback`. O ID precisa coincidir com o esquema empacotado no aplicativo. O callback web, o desktop e o móvel estão cadastrados para o ID padrão do Heard.
+
+O refresh token é salvo no Cofre do Windows ou em arquivo privado de dados do aplicativo nas outras plataformas. Reabrir o app com presença ligada reutiliza a autorização. **Desconectar** no nativo interrompe a publicação e conserva a autorização; **Opções avançadas → Autorizar novamente** permite refazer o vínculo. Builds sem SDK mostram **SDK ausente** e preservam o player. Consulte as execuções e plataformas verificadas em [Estado da entrega](estado.md).
 
 ## Controles do sistema
 

@@ -1,20 +1,25 @@
 import { defineConfig, loadEnv } from 'vite';
+import { Server as HttpServer } from 'node:http';
 import { catalogResponse } from './server/music.ts';
 import { lastfmHandler } from './server/lastfm.ts';
 import { streamHandler } from './server/stream.ts';
 import { lyricsHandler } from './server/lyrics.ts';
 import { profileHandler } from './server/profile.ts';
 import { jamHandler } from './server/jam.ts';
+import { discordHandler } from './server/discord/http.ts';
+import { attachPresence } from './server/discord/socket.ts';
 
 export default defineConfig({
 	plugins: [{
 		name: 'heard-music',
 		configureServer(server) {
 			// Vite loads .env.local for client, but does not export private keys to Node middleware.
-			const env = loadEnv(server.config.mode, server.config.envDir, ['LASTFM_', 'HEARD_', 'YOUTUBE_']);
+			const env = loadEnv(server.config.mode, server.config.envDir, ['LASTFM_', 'HEARD_', 'YOUTUBE_', 'DISCORD_', 'DATABASE_URL', 'POSTGRES_URL']);
 			for (const [key, value] of Object.entries(env)) process.env[key] ??= value;
+			if (server.httpServer instanceof HttpServer) attachPresence(server.httpServer);
 			server.middlewares.use(async (req, res, next) => {
 				const url = new URL(req.url ?? '/', 'http://localhost');
+				if (url.pathname === '/api/discord') return discordHandler(req, res);
 				if (url.pathname === '/api/lastfm') return lastfmHandler(req, res);
 				if (url.pathname === '/api/stream') return streamHandler(req, res);
 				if (url.pathname === '/api/lyrics') return lyricsHandler(req, res);

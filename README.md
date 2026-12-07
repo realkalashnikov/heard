@@ -1,6 +1,6 @@
 # Heard
 
-Player de música para **web** e **Windows 11**, com catálogo do YouTube Music, letras sincronizadas com modo Karaokê, **Automix (Transition Studio)**, hub **Last.fm** e **Discord Rich Presence** nativo.
+Player de música para navegador e aplicativo, com catálogo do YouTube Music, letras sincronizadas, Karaokê, Transition Studio, Last.fm e integração com o Discord.
 
 [Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)
 
@@ -36,7 +36,7 @@ Player de música para **web** e **Windows 11**, com catálogo do YouTube Music,
 - **Integrações**:
   - **[Spotify](docs/integracoes.md#spotify)**: importe playlists dos Dados da conta para a Biblioteca, preservando ordem e duplicatas.
   - **[Last.fm](docs/integracoes.md)**: scrobbles, histórico, perfil, curtidas, rankings e gráficos.
-  - **[Discord Rich Presence](docs/presenca-e-controles.md)**: presença nativa no Windows via Discord Social SDK (OAuth2 PKCE) com atividades configuráveis (Ouvindo música, Karaokê, Transition Studio, Last.fm e mais) e controles de mídia do sistema.
+  - **[Discord Rich Presence](docs/presenca-e-controles.md)**: abra **[Discord no Heard](https://realkalashnikov.github.io/heard/?tela=integracoes/discord)**, clique em **Conectar Discord** e revise a permissão no navegador. Deixe **Ouvindo música** ligado para mostrar a faixa. Você também pode escolher **Explorando o Last.fm** e outras atividades. [Ver a tela de conexão](docs/discord-web.png). O serviço web usa o SDK no servidor; a exibição no perfil de outra conta ainda está em validação.
 - **Windows 11 translúcido e sync local**: janela sem bordas com DWM Mica/Acrylic e sincronização de preferências entre navegador local e app Windows.
 
 ## Rodar localmente

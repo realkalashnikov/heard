@@ -9,13 +9,14 @@ import {
 	type DiscordScopes,
 } from "../packages/discord/src/presence";
 import { PageHeading } from "./browse";
+import { useWebDiscord } from "./discord-web";
 import { Conversation } from "./icons";
 import { readPreference, remember } from "./library";
 import type { TransportEvent } from "./playback";
 import { onProfileSync } from "./sync";
 
 const native = isTauri();
-const android = native && /Android/i.test(navigator.userAgent);
+const mobile = native && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 const bundledId =
 	import.meta.env.VITE_DISCORD_APPLICATION_ID ?? "1576246594586804347";
 const validId = (id: string) => /^\d{17,20}$/.test(id);
@@ -49,7 +50,7 @@ export function useDiscord(
 	hints: DiscordActivityHints,
 ) {
 	const [id, setId] = useState<string>(() =>
-		readPreference("discord-id", bundledId),
+		!native || mobile ? bundledId : readPreference("discord-id", bundledId),
 	);
 	const [enabled, setEnabled] = useState(() =>
 		readPreference("discord-enabled", false),
@@ -63,7 +64,7 @@ export function useDiscord(
 	const [user, setUser] = useState<DiscordUser | null>(null);
 	const [message, setMessage] = useState("");
 	const [failed, setFailed] = useState(false);
-	const [request, setRequest] = useState({ id: 0, interactive: false });
+	const [request, setRequest] = useState({ id: 0, interactive: false, reuseAuthorization: true });
 	const sessionStart = useRef(Date.now());
 	const previous = useRef({
 		requestId: -1,
@@ -74,10 +75,14 @@ export function useDiscord(
 	});
 	const version = useRef(0);
 	const commands = useRef(Promise.resolve());
+	const web = useWebDiscord(!native, hints.page === "discord");
+	const active = native ? enabled : web.enabled;
+	const supported = native ? available : web.available;
+	const sendWebActivity = web.publish;
 
 	useEffect(() => {
 		return onProfileSync(() => {
-			setId(readPreference("discord-id", bundledId));
+			setId(!native || mobile ? bundledId : readPreference("discord-id", bundledId));
 			setEnabled(readPreference("discord-enabled", false));
 			setScopes({
 				...DEFAULT_DISCORD_SCOPES,
@@ -89,12 +94,14 @@ export function useDiscord(
 	const { page, karaokeActive, lastfmUser, queueCount, detailTitle } = hints;
 
 	useEffect(() => {
-		if (!native || !available) return;
-		if (!enabled && request.id === 0) return;
-		if (enabled && !validId(id)) return;
+		if (!supported || (!active && request.id === 0)) {
+			previous.current.identity = "off";
+			return;
+		}
+		if (active && !validId(id)) return;
 		const playing = Boolean(key && track && state.status === "playing");
 		const song: Activity | null =
-			enabled && validId(id)
+			active && validId(id)
 				? buildActivity(
 						{
 							page,
@@ -111,7 +118,7 @@ export function useDiscord(
 						scopes,
 					)
 				: null;
-		const identity = enabled
+		const identity = active
 			? song
 				? `${id}:${playing ? key : "idle"}:${song.title}:${song.artist}:${song.album}`
 				: `${id}:clear`
@@ -144,10 +151,12 @@ export function useDiscord(
 					position: progress,
 				};
 				try {
+					if (!native) { sendWebActivity(song); return; }
 					const reply = await invoke<string>("discord_presence", {
 						applicationId: id,
-						enabled,
+						enabled: active,
 						interactive: manual && request.interactive,
+						reuseAuthorization: request.reuseAuthorization,
 						song,
 					});
 					if (revision === version.current) setMessage(reply);
@@ -161,9 +170,10 @@ export function useDiscord(
 				}
 			});
 	}, [
-		available,
+		supported,
 		id,
-		enabled,
+		active,
+		sendWebActivity,
 		scopes,
 		key,
 		track,
@@ -177,12 +187,7 @@ export function useDiscord(
 	]);
 
 	useEffect(() => {
-		if (!native) {
-			setAvailable(false);
-			setConnected(false);
-			setUser(null);
-			return;
-		}
+		if (!native) return;
 		let active = true;
 		const poll = async () => {
 			try {
@@ -216,6 +221,7 @@ export function useDiscord(
 	}, [enabled]);
 
 	function configure(nextId: string, nextEnabled: boolean) {
+		if (!native) { void web.configure(nextEnabled); return; }
 		remember("discord-id", nextId);
 		remember("discord-enabled", nextEnabled);
 		setId(nextId);
@@ -229,6 +235,7 @@ export function useDiscord(
 		setRequest((current) => ({
 			id: current.id + 1,
 			interactive: nextEnabled,
+			reuseAuthorization: true,
 		}));
 	}
 
@@ -242,21 +249,28 @@ export function useDiscord(
 
 	return {
 		id,
-		enabled,
-		available,
-		connected,
-		user,
+		enabled: active,
+		available: supported,
+		connected: native ? connected : web.connected,
+		user: native ? user : web.user,
+		checking: !native && web.health === "checking",
+		busy: !native && web.busy,
 		scopes,
-		message,
-		failed,
+		message: native ? message : web.message,
+		failed: native ? failed : web.failed,
 		configure,
 		toggleScope,
+		retry: () => {
+			if (!native) { web.retry(); return; }
+			setFailed(false);
+			setRequest((current) => ({ id: current.id + 1, interactive: !connected, reuseAuthorization: true }));
+		},
 		reauthorize: () => {
 			setConnected(false);
 			setUser(null);
 			setFailed(false);
 			setMessage("Aguardando autorização no Discord…");
-			setRequest((current) => ({ id: current.id + 1, interactive: true }));
+			setRequest((current) => ({ id: current.id + 1, interactive: true, reuseAuthorization: false }));
 		},
 	};
 }
@@ -269,9 +283,10 @@ export function DiscordSettings({
 	const [id, setId] = useState(presence.id);
 	const [showId, setShowId] = useState(false);
 	useEffect(() => setId(presence.id), [presence.id]);
-	const activeSdk = native && presence.available;
-	const connecting = activeSdk && presence.enabled && !presence.connected && !presence.failed;
-	const status = presence.connected ? "Conectado" : connecting ? "Conectando…" : activeSdk ? "Desconectado" : native ? "SDK ausente" : "Indisponível na web";
+	const activeSdk = presence.available;
+	const connecting = presence.busy || (activeSdk && presence.enabled && !presence.connected && !presence.failed);
+	const status = presence.connected ? "Conectado" : connecting ? "Conectando…" : activeSdk ? "Desconectado"
+		: native ? "SDK ausente" : presence.checking ? "Verificando serviço…" : "Serviço indisponível";
 
 	return (
 		<div className="service-page discord-page">
@@ -282,36 +297,36 @@ export function DiscordSettings({
 						: <span className="service-mark" data-service="discord"><Conversation /></span>}
 					<div>
 						<h2 id="discord-account">{presence.user?.display_name || "Rich Presence"}</h2>
-						<p>{presence.user?.username ? `@${presence.user.username}` : activeSdk
-							? "Autorize sua conta pelo navegador. O Heard mantém a conexão, mesmo com o aplicativo Discord fechado."
-							: native ? "Esta versão do Heard não inclui o Discord Social SDK."
-								: "O navegador pode autorizar sua conta. Para publicar a atividade, o Heard precisa manter uma conexão com o Discord Social SDK. A versão web ainda não tem esse serviço."}</p>
+						<p>{presence.user?.username ? `@${presence.user.username}` : !native
+							? "Conecte sua conta pelo navegador para mostrar o que está ouvindo enquanto esta aba estiver aberta. O aplicativo Discord pode ficar fechado."
+							: activeSdk ? "Autorize sua conta pelo navegador. O Heard mantém a conexão, mesmo com o aplicativo Discord fechado."
+								: "Esta versão do Heard não inclui o Discord Social SDK."}</p>
 					</div>
 				</div>
 				<output className="service-note" data-connected={presence.connected}>
-					<strong>{status}</strong>{activeSdk && presence.message && <> · {presence.message}</>}
+					<strong>{status}</strong>{presence.message && <> · {presence.message}</>}
 				</output>
+				{!native && !activeSdk && !presence.checking && <button type="button" className="pill" onClick={presence.retry}>Verificar serviço novamente</button>}
 				{activeSdk && (
 					<div className="service-actions">
 						{!presence.enabled ? (
 							<button
 								type="button"
 								className="pill accent"
-								disabled={!validId(id)}
+								disabled={presence.busy || !validId(id)}
 								onClick={() => presence.configure(id.trim(), true)}
 							>
-								Conectar Discord
+								{presence.busy ? "Aguardando o Discord…" : "Conectar Discord"}
 							</button>
 						) : (
 							<>
-								<button
+								{presence.failed && <button
 									type="button"
-									className={presence.failed ? "pill accent" : "pill"}
-									disabled={connecting}
-									onClick={presence.reauthorize}
+									className="pill accent"
+									onClick={presence.retry}
 								>
-									Autorizar novamente
-								</button>
+									{presence.connected ? "Enviar novamente" : "Reconectar"}
+								</button>}
 								<button
 									type="button"
 									className="pill quiet"
@@ -340,13 +355,14 @@ export function DiscordSettings({
 				</div>
 			</section>
 
-			{activeSdk && (
+			{native && activeSdk && (
 				<section className="service-section">
 					<button type="button" className="text-link" aria-expanded={showId} aria-controls="discord-application" onClick={() => setShowId(!showId)}>
 						{showId ? "Ocultar opções avançadas" : "Opções avançadas"}
 					</button>
 					<div id="discord-application" hidden={!showId}>
-						<form
+						{presence.enabled && <button type="button" className="pill" disabled={connecting} onClick={presence.reauthorize}>Autorizar novamente</button>}
+						{!mobile && <form
 						className="service-fields"
 						onSubmit={(event) => {
 							event.preventDefault();
@@ -373,12 +389,10 @@ export function DiscordSettings({
 							Aplicar e autorizar
 						</button>
 						</div>
-					</form>
-					{android && (
+					</form>}
+					{mobile && (
 						<p className="service-note">
-							No Android, o retorno OAuth2 usa o esquema{" "}
-							<code>discord-{bundledId}:/authorize/callback</code> registrado no
-							manifesto.
+							O retorno OAuth2 usa o endereço <code>discord-{bundledId}:/authorize/callback</code> registrado neste aplicativo.
 						</p>
 					)}
 					</div>
