@@ -42,6 +42,7 @@ function loadPlayerApi(): Promise<Api> {
 function providerError(code: number) {
 	if (code === 101 || code === 150) return "O YouTube não permitiu tocar esta gravação nesta página. Você pode abri-la no YouTube Music.";
 	if (code === 100) return "Esta gravação não está disponível no YouTube.";
+	if (code === 5) return "O YouTube não conseguiu carregar o áudio deste trecho. Tente novamente a partir da posição salva.";
 	return "O YouTube não liberou a reprodução desta faixa no player incorporado.";
 }
 
@@ -81,6 +82,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		let savedAt = Date.now();
 		let hasPlayed = false;
 		let pendingSeek: number | undefined;
+		let recoverSeek: number | undefined;
 		function currentTime() {
 			if (!hasPlayed || !player) return position;
 			const observed = player.getCurrentTime();
@@ -124,6 +126,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			seek: (time) => {
 				if (!Number.isFinite(time)) return;
 				pendingSeek = position = Math.max(0, time);
+				recoverSeek = hasPlayed && wantsPlay ? position : undefined;
 				if (ready && player) {
 					if (!hasPlayed && !wantsPlay) player.cueVideoById({ videoId: track.id, startSeconds: position });
 					else player.seekTo(position, true);
@@ -159,14 +162,27 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 					onStateChange: ({ data }) => {
 						if (!active || !ready || failed) return;
 						switch (data) {
-							case YT.PlayerState.PLAYING: pendingSeek = undefined; hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
+							case YT.PlayerState.PLAYING: hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
 							case YT.PlayerState.PAUSED: wantsPlay = false; emit("paused"); save(); break;
 							case YT.PlayerState.BUFFERING: emit("loading"); break;
 							case YT.PlayerState.ENDED: wantsPlay = false; save(); emit("ended"); break;
 						}
 					},
 					onAutoplayBlocked: () => { if (active && !failed) emit("paused", true); },
-					onError: ({ data }) => fail(providerError(data)),
+					onError: ({ data, target }) => {
+						if (!active || failed) return;
+						// The iframe can report HTML5 media error 5 while fetching the new range.
+						// Reopen this recording at that point once; leave provider denials alone.
+						if (data === 5 && wantsPlay && recoverSeek !== undefined) {
+							pendingSeek = position = recoverSeek;
+							recoverSeek = undefined;
+							hasPlayed = false;
+							emit("loading");
+							target.loadVideoById({ videoId: track.id, startSeconds: position });
+							return;
+						}
+						fail(providerError(data));
+					},
 				},
 			});
 			player.getIframe().title = `YouTube · ${track.title}`;
@@ -174,6 +190,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		const tick = window.setInterval(() => {
 			if (ready && status === "playing" && player?.getPlayerState() === YT.PlayerState.PLAYING) {
 				emit("playing");
+				if (recoverSeek !== undefined && pendingSeek === undefined && position > recoverSeek + 1) recoverSeek = undefined;
 				if (Date.now() - savedAt >= 10000) save();
 			}
 		}, 500);

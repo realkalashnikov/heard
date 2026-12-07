@@ -1,5 +1,7 @@
 # Estado da entrega · 07/12/2026
 
+Em outra execução da busca do Pages, a música tocou até 2,123 s (39.046 bytes de áudio decodificado). Ao buscar 1:33, o iframe emitiu `onError(5)` depois de `seekTo`: a régua mudou, mas a gravação parou de decodificar. O transporte agora trata esse erro de mídia durante a busca com **uma** nova carga da mesma gravação no trecho; recusas de incorporação continuam visíveis. As medições abaixo registram execuções específicas.
+
 | Área | Evidência | Falta confirmar |
 | --- | --- | --- |
 | **Que Tal** na web | Na [busca publicada no Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal), o clique em **Tocar Que Tal, Marina Sena, Fleezus** abriu a gravação `c-sSVY8axz8` (190,021 s) dentro do Heard. No Edge, o áudio decodificado passou de 37.794 bytes aos 2,03 s para 44.978 aos 93,22 s e 79.003 aos 95,23 s, após clicar na régua. Em `320×740`, a posição avançou após a busca para 91,31 s, sem rolagem horizontal. A pausa e a recarga preservaram a ocorrência e a posição. [Captura do Pages](que-tal-pages.png). A [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) também tocou pelo player oficial. | A incorporação depende da origem, gravação e região; em loopback houve recusa `150`. Anúncios do YouTube podem anteceder a música. Para repetir o teste online: `python scripts/check-que-tal.py` com Playwright e Edge. |
