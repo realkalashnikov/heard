@@ -80,9 +80,14 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		let status: TransportEvent["status"] = "loading";
 		let savedAt = Date.now();
 		let hasPlayed = false;
+		let pendingSeek: number | undefined;
 		function currentTime() {
-			// A new or denied iframe reports 0 even when a restore/seek is pending.
-			return hasPlayed ? (player?.getCurrentTime() ?? position) : position;
+			if (!hasPlayed || !player) return position;
+			const observed = player.getCurrentTime();
+			// seekTo is asynchronous. Keep the requested point through pagehide and paused seeks.
+			if (pendingSeek !== undefined && Math.abs(observed - pendingSeek) > 2) return pendingSeek;
+			pendingSeek = undefined;
+			return observed;
 		}
 		function emit(next: TransportEvent["status"], needsGesture = false) {
 			if (!active) return;
@@ -106,12 +111,26 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			emit("error");
 			save();
 		}
+		function play() {
+			wantsPlay = true;
+			emit("loading");
+			if (ready) player?.playVideo();
+		}
 		const timeout = window.setTimeout(() => fail("O YouTube demorou a abrir o player."), 20000);
 		controls.current = {
 			position: currentTime,
 			pause: () => { wantsPlay = false; if (ready) player?.pauseVideo(); emit("paused"); save(); },
-			resume: () => { if (failed) { setRetry((n) => n + 1); return; } wantsPlay = true; if (ready) player?.playVideo(); },
-			seek: (time) => { if (Number.isFinite(time)) { position = Math.max(0, time); if (ready) player?.seekTo(position, true); } },
+			resume: () => { if (failed) setRetry((n) => n + 1); else play(); },
+			seek: (time) => {
+				if (!Number.isFinite(time)) return;
+				pendingSeek = position = Math.max(0, time);
+				if (ready && player) {
+					if (!hasPlayed && !wantsPlay) player.cueVideoById({ videoId: track.id, startSeconds: position });
+					else player.seekTo(position, true);
+				}
+				emit(status);
+				save();
+			},
 			volume: (value) => { if (ready) player?.setVolume(value); },
 			vocals: () => {}, // The official player owns its audio output.
 		};
@@ -129,14 +148,18 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 						clearTimeout(timeout);
 						ready = true;
 						target.setVolume(latest.current.volume);
-						if (position > 0) target.seekTo(position, true);
-						if (wantsPlay) target.playVideo();
-						else { target.pauseVideo(); emit("paused"); }
+						if (wantsPlay && position > 0) target.loadVideoById({ videoId: track.id, startSeconds: position });
+						else if (wantsPlay) target.playVideo();
+						else {
+							// seekTo on a new iframe starts playback. Cue a paused session until the user resumes.
+							if (position > 0) target.cueVideoById({ videoId: track.id, startSeconds: position });
+							emit("paused");
+						}
 					},
 					onStateChange: ({ data }) => {
 						if (!active || !ready || failed) return;
 						switch (data) {
-							case YT.PlayerState.PLAYING: hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
+							case YT.PlayerState.PLAYING: pendingSeek = undefined; hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
 							case YT.PlayerState.PAUSED: wantsPlay = false; emit("paused"); save(); break;
 							case YT.PlayerState.BUFFERING: emit("loading"); break;
 							case YT.PlayerState.ENDED: wantsPlay = false; save(); emit("ended"); break;

@@ -20,7 +20,7 @@ Player de música para **web** e **Windows 11**, com catálogo do YouTube Music,
 
 [Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
 
-[Ver Que Tal tocando pelo player oficial em tela estreita](docs/que-tal-web.png). A captura mostra a gravação do catálogo após buscar outro ponto, na versão web publicada.
+**Que Tal no GitHub Pages:** [abrir a busca](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) · [ver a gravação tocando em 1:35](docs/que-tal-pages.png) · [ver em tela estreita](docs/que-tal-web.png). A régua do Heard controla a mesma gravação no player oficial do YouTube.
 
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
