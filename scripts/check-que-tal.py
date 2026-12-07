@@ -30,10 +30,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', default='https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal')
     parser.add_argument('--screenshot')
+    parser.add_argument('--trace', action='store_true', help='Mostrar comandos/estados do iframe e a posição salva, sem URLs de mídia.')
     args = parser.parse_args()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel='msedge')
         page = browser.new_page(viewport={'width': 1280, 'height': 850}, locale='pt-BR')
+        if args.trace:
+            page.on('console', lambda message: print(message.text, flush=True) if message.text.startswith('HEARDTEST ') else None)
+            page.add_init_script('''addEventListener('message', ({data}) => { try {
+              const v = JSON.parse(data);
+              if (['onReady','onStateChange','onError','onAutoplayBlocked'].includes(v.event))
+                console.log('HEARDTEST', Date.now(), v.event, typeof v.info === 'number' ? v.info : '');
+              if (v.event === 'command' && ['seekTo','cueVideoById','loadVideoById','playVideo','pauseVideo'].includes(v.func))
+                console.log('HEARDTEST', Date.now(), v.func, v.args?.[0]?.startSeconds ?? (v.func === 'seekTo' ? v.args?.[0] : ''));
+            } catch {} });
+            if (top === self) addEventListener('pagehide', () => {
+              const s = JSON.parse(sessionStorage.getItem('heard:session-playback') || '{}');
+              console.log('HEARDTEST', Date.now(), 'pagehide', s.position, s.playing);
+            });''')
         page.goto(args.url, wait_until='domcontentloaded')
         page.get_by_role('button', name='Tocar Que Tal, Marina Sena, Fleezus', exact=True).click()
         panel = page.get_by_role('region', name='Que Tal', exact=True)
@@ -63,6 +77,8 @@ def main():
         resume = bar.get_by_role('button', name='Reproduzir', exact=True)
         expect(resume).to_be_visible()
         assert abs(float(slider.input_value()) - paused) < 1 and page.evaluate(occurrence) == key
+        if args.trace:
+            print('Retomando a ocorrência pausada em', paused, flush=True)
         resume.click()
         try:
             restored = wait_for_audio(frame, {'seconds': paused + 1, 'decoded': 0}, paused + 12)

@@ -521,4 +521,24 @@ mod tests {
 		assert!(!is_valid_video_id("short"));
 		assert!(!is_valid_video_id("../etc/pass"));
 	}
+
+	#[test]
+	#[ignore = "requer acesso ao catálogo e ao CDN de áudio"]
+	fn que_tal_native_ranges() {
+		tauri::async_runtime::block_on(async {
+			for codec in ["opus", "aac"] {
+				let uri = format!("heardstream://localhost/c-sSVY8axz8?codec={codec}");
+				for start in [0, 1_600_000] {
+					let end = start + 511;
+					let request = Request::get(&uri).header("Range", format!("bytes={start}-{end}")).body(Vec::new()).unwrap();
+					let result = handle_stream_request(request).await;
+					let range = result.headers().get("Content-Range").and_then(|value| value.to_str().ok()).unwrap_or("");
+					println!("Que Tal {codec}: {} {range} ({} bytes)", result.status(), result.body().len());
+					assert_eq!(result.status(), StatusCode::PARTIAL_CONTENT);
+					assert!(range.starts_with(&format!("bytes {start}-{end}/")));
+					assert_eq!(result.body().len(), 512);
+				}
+			}
+		});
+	}
 }

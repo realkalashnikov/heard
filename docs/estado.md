@@ -1,6 +1,8 @@
 # Estado da entrega · 07/12/2026
 
-Em outra execução da busca do Pages, a música tocou até 2,123 s (39.046 bytes de áudio decodificado). Ao buscar 1:33, o iframe emitiu `onError(5)` depois de `seekTo`: a régua mudou, mas a gravação parou de decodificar. O transporte agora trata esse erro de mídia durante a busca com **uma** nova carga da mesma gravação no trecho; recusas de incorporação continuam visíveis. As medições abaixo registram execuções específicas.
+No Pages (`8708c15`), uma execução completou o ciclo de **Que Tal**: 37.794 bytes decodificados aos 2,035 s, 48.685 aos 93,367 s e 82.432 aos 95,446 s. Pausada em 95,673 s, a mesma ocorrência retomou em 96,792 s após a recarga, com 24.263 novos bytes. Na Vercel, retomou de 95,452 s em 96,630 s com 25.456 bytes. O teste confere a duração da gravação para excluir o anúncio.
+
+Também houve falhas no Pages: o iframe aceitou `loadVideoById` após `onError(5)` mas voltou de *buffering* para *unstarted*, sem duração nem áudio. Outra retomada ficou cinco minutos em **Carregando…**. O Heard passou a recriar o iframe no ponto salvo, uma vez, e a devolver um controle de tentativa se o novo player não iniciar. Recusas de incorporação (`101`/`150`) são exibidas sem repetição automática.
 
 | Área | Evidência | Falta confirmar |
 | --- | --- | --- |

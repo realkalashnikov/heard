@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
 import { X } from "./icons";
 import type { Transport, TransportEvent } from "./playback";
@@ -65,6 +65,11 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 	const [message, setMessage] = useState("");
 	const [retry, setRetry] = useState(0);
 	const restart = useRef(start.position);
+	const recovered = useRef(false);
+	const retryManually = useCallback(() => {
+		recovered.current = false;
+		setRetry(n => n + 1);
+	}, []);
 	useEffect(() => { controls.current?.volume(volume); }, [controls, volume]);
 	useEffect(() => {
 		const container = host.current;
@@ -81,12 +86,13 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		let status: TransportEvent["status"] = "loading";
 		let savedAt = Date.now();
 		let hasPlayed = false;
-		let pendingSeek: number | undefined;
-		let recoverSeek: number | undefined;
+		let pendingSeek = position > 0 ? position : undefined;
+		let waitingSince = 0;
 		function currentTime() {
 			if (!hasPlayed || !player) return position;
 			const observed = player.getCurrentTime();
 			// seekTo is asynchronous. Keep the requested point through pagehide and paused seeks.
+			if (!Number.isFinite(observed)) return position;
 			if (pendingSeek !== undefined && Math.abs(observed - pendingSeek) > 2) return pendingSeek;
 			pendingSeek = undefined;
 			return observed;
@@ -99,6 +105,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			latest.current.onEvent({ status, position, duration: (ready && player?.getDuration()) || track.seconds, needsGesture });
 		}
 		function save() {
+			if (!active) return;
 			position = currentTime();
 			latest.current.onSave(position, !failed && wantsPlay && status !== "ended");
 			savedAt = Date.now();
@@ -106,6 +113,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		function fail(text: string) {
 			if (!active || failed) return;
 			failed = true;
+			waitingSince = 0;
 			clearTimeout(timeout);
 			wantsPlay = false;
 			player?.pauseVideo?.();
@@ -113,20 +121,38 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			emit("error");
 			save();
 		}
+		function recover() {
+			if (recovered.current) {
+				fail("O YouTube não iniciou o áudio neste ponto. Tente novamente para continuar da posição salva.");
+				return;
+			}
+			// After error 5 the old iframe can accept commands but never decode again.
+			// Start a new embed at the requested point, once per interrupted operation.
+			recovered.current = true;
+			restart.current = pendingSeek ?? position;
+			latest.current.onSave(restart.current, true);
+			active = false;
+			setRetry(n => n + 1);
+		}
 		function play() {
 			wantsPlay = true;
 			emit("loading");
-			if (ready) player?.playVideo();
+			if (!ready || !player) return;
+			waitingSince = Date.now();
+			// A click can arrive before the asynchronous cue from onReady has finished.
+			if (!hasPlayed && position > 0) player.loadVideoById({ videoId: track.id, startSeconds: position });
+			else player.playVideo();
 		}
 		const timeout = window.setTimeout(() => fail("O YouTube demorou a abrir o player."), 20000);
 		controls.current = {
 			position: currentTime,
-			pause: () => { wantsPlay = false; if (ready) player?.pauseVideo(); emit("paused"); save(); },
-			resume: () => { if (failed) setRetry((n) => n + 1); else play(); },
+			pause: () => { wantsPlay = false; waitingSince = 0; if (ready) player?.pauseVideo(); emit("paused"); save(); },
+			resume: () => { if (failed) retryManually(); else play(); },
 			seek: (time) => {
 				if (!Number.isFinite(time)) return;
 				pendingSeek = position = Math.max(0, time);
-				recoverSeek = hasPlayed && wantsPlay ? position : undefined;
+				recovered.current = false;
+				waitingSince = wantsPlay ? Date.now() : 0;
 				if (ready && player) {
 					if (!hasPlayed && !wantsPlay) player.cueVideoById({ videoId: track.id, startSeconds: position });
 					else player.seekTo(position, true);
@@ -151,9 +177,11 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 						clearTimeout(timeout);
 						ready = true;
 						target.setVolume(latest.current.volume);
-						if (wantsPlay && position > 0) target.loadVideoById({ videoId: track.id, startSeconds: position });
-						else if (wantsPlay) target.playVideo();
-						else {
+						if (wantsPlay) {
+							waitingSince = Date.now();
+							if (position > 0 && !recovered.current) target.loadVideoById({ videoId: track.id, startSeconds: position });
+							else target.playVideo(); // The new embed already has the recovery point in playerVars.start.
+						} else {
 							// seekTo on a new iframe starts playback. Cue a paused session until the user resumes.
 							if (position > 0) target.cueVideoById({ videoId: track.id, startSeconds: position });
 							emit("paused");
@@ -163,36 +191,36 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 						if (!active || !ready || failed) return;
 						switch (data) {
 							case YT.PlayerState.PLAYING: hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
-							case YT.PlayerState.PAUSED: wantsPlay = false; emit("paused"); save(); break;
-							case YT.PlayerState.BUFFERING: emit("loading"); break;
+							case YT.PlayerState.PAUSED: wantsPlay = false; waitingSince = 0; emit("paused"); save(); break;
+							case YT.PlayerState.BUFFERING:
+								if (wantsPlay) { waitingSince ||= Date.now(); emit("loading"); }
+								break;
 							case YT.PlayerState.ENDED: wantsPlay = false; save(); emit("ended"); break;
 						}
 					},
-					onAutoplayBlocked: () => { if (active && !failed) emit("paused", true); },
-					onError: ({ data, target }) => {
+					onAutoplayBlocked: () => {
 						if (!active || failed) return;
-						// The iframe can report HTML5 media error 5 while fetching the new range.
-						// Reopen this recording at that point once; leave provider denials alone.
-						if (data === 5 && wantsPlay && recoverSeek !== undefined) {
-							pendingSeek = position = recoverSeek;
-							recoverSeek = undefined;
-							hasPlayed = false;
-							emit("loading");
-							target.loadVideoById({ videoId: track.id, startSeconds: position });
-							return;
-						}
-						fail(providerError(data));
+						waitingSince = 0;
+						emit("paused", true);
+					},
+					onError: ({ data }) => {
+						if (!active || failed) return;
+						if (data === 5 && wantsPlay && waitingSince) recover();
+						else fail(providerError(data));
 					},
 				},
 			});
 			player.getIframe().title = `YouTube · ${track.title}`;
 		}).catch((error: unknown) => fail(error instanceof Error ? error.message : "Não foi possível abrir o player."));
 		const tick = window.setInterval(() => {
-			if (ready && status === "playing" && player?.getPlayerState() === YT.PlayerState.PLAYING) {
+			if (!active || failed || !ready || !player) return;
+			if (status === "playing" && player.getPlayerState() === YT.PlayerState.PLAYING) {
+				const last = position;
 				emit("playing");
-				if (recoverSeek !== undefined && pendingSeek === undefined && position > recoverSeek + 1) recoverSeek = undefined;
+				if (pendingSeek === undefined && position > last) { waitingSince = 0; recovered.current = false; }
 				if (Date.now() - savedAt >= 10000) save();
 			}
+			if (wantsPlay && waitingSince && Date.now() - waitingSince > 20000) recover();
 		}, 500);
 		window.addEventListener("pagehide", save);
 		return () => {
@@ -204,7 +232,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			player?.destroy();
 			container.replaceChildren();
 		};
-	}, [controls, start, track, retry]);
+	}, [controls, start, track, retry, retryManually]);
 
 	return <section className="official-player" aria-labelledby="official-title">
 		<header>
@@ -214,7 +242,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		<div ref={host} className="official-video" />
 		<output>{message || "O áudio direto não está disponível. Você pode usar os controles do Heard ou do YouTube. Automix e redução vocal dependem do áudio direto."}</output>
 		<footer>
-			{message && <button type="button" className="pill" onClick={() => setRetry((n) => n + 1)}>Tentar novamente</button>}
+			{message && <button type="button" className="pill" onClick={retryManually}>Tentar novamente</button>}
 			<a href={`https://music.youtube.com/watch?v=${track.id}`} target="_blank" rel="noreferrer">Abrir no YouTube Music</a>
 		</footer>
 	</section>;
