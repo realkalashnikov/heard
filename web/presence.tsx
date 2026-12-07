@@ -271,7 +271,7 @@ export function DiscordSettings({
 	useEffect(() => setId(presence.id), [presence.id]);
 	const activeSdk = native && presence.available;
 	const connecting = activeSdk && presence.enabled && !presence.connected && !presence.failed;
-	const status = presence.connected ? "Conectado" : connecting ? "Conectando…" : activeSdk ? "Desconectado" : "Indisponível";
+	const status = presence.connected ? "Conectado" : connecting ? "Conectando…" : activeSdk ? "Desconectado" : native ? "SDK ausente" : "Indisponível na web";
 
 	return (
 		<div className="service-page discord-page">
@@ -283,9 +283,9 @@ export function DiscordSettings({
 					<div>
 						<h2 id="discord-account">{presence.user?.display_name || "Rich Presence"}</h2>
 						<p>{presence.user?.username ? `@${presence.user.username}` : activeSdk
-							? "Vincule sua conta para compartilhar sua atividade."
+							? "Autorize sua conta pelo navegador. O Heard mantém a conexão, mesmo com o aplicativo Discord fechado."
 							: native ? "Esta versão do Heard não inclui o Discord Social SDK."
-								: "Conecte pelo aplicativo Heard instalado no seu dispositivo."}</p>
+								: "O navegador pode autorizar sua conta. Para publicar a atividade, o Heard precisa manter uma conexão com o Discord Social SDK. A versão web ainda não tem esse serviço."}</p>
 					</div>
 				</div>
 				<output className="service-note" data-connected={presence.connected}>

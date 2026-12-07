@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import type { Entry } from "../packages/core/src/catalog";
 import {
-	DEFAULT_SPONSOR_CATEGORIES,
 	SPONSOR_CATEGORY_LABELS,
 	type SponsorCategory,
 	type SponsorSegment,
@@ -10,6 +10,7 @@ import {
 } from "../packages/core/src/sponsorblock";
 import { analyzeEntry, type HeardMix, type MixStyle, planMix } from "./automix";
 import { readPreference, remember } from "./library";
+import { directStreamFailure, streamNeedsSession } from "./stream-failure";
 import {
 	bpmMatchRate,
 	bufferedSeconds,
@@ -35,6 +36,7 @@ type SavedSession = {
 	key: string;
 	position: number;
 	playing: boolean;
+	official?: boolean;
 };
 
 type LiveDeckSlot = {
@@ -65,6 +67,7 @@ function readSession(): SavedSession | null {
 					? Math.max(0, parsed.position)
 					: 0,
 			playing: Boolean(parsed.playing),
+			official: parsed.official === true,
 		};
 	} catch {
 		return null;
@@ -78,6 +81,7 @@ function writeSession(patch: Partial<SavedSession>) {
 		if (patch.key !== undefined && patch.key !== previous.key) {
 			next.position = patch.position ?? 0;
 			next.playing = patch.playing ?? Boolean(patch.key);
+			next.official = patch.official === true;
 		}
 		const serialized = JSON.stringify({
 			...next,
@@ -131,6 +135,7 @@ export type DeckProps = {
 	onMixEnd: (mix: ActiveMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
+	onSessionRequired: () => void;
 	onNotice?: (message: string) => void;
 	controls: React.RefObject<Transport | null>;
 	volume: number;
@@ -149,6 +154,7 @@ export function AudioDeck({
 	track,
 	controls,
 	onEvent,
+	onSessionRequired,
 	onNotice,
 	volume,
 	vocalLevel,
@@ -168,6 +174,7 @@ export function AudioDeck({
 	plan.current = { next, transition, onAdvance, onMix, onMixEnd };
 	const latest = useRef({
 		onEvent,
+		onSessionRequired,
 		onNotice,
 		volume,
 		vocalLevel,
@@ -176,6 +183,7 @@ export function AudioDeck({
 	});
 	latest.current = {
 		onEvent,
+		onSessionRequired,
 		onNotice,
 		volume,
 		vocalLevel,
@@ -199,7 +207,7 @@ export function AudioDeck({
 		let active = true;
 		const prepared = spare.current;
 		const hotDeck =
-			liveGlobal.__heardLiveDeck?.key === itemKey
+			liveGlobal.__heardLiveDeck?.key === itemKey && pendingRestore?.key !== itemKey
 				? liveGlobal.__heardLiveDeck.deck
 				: null;
 		const deck =
@@ -320,7 +328,9 @@ export function AudioDeck({
 		let rawSponsor: unknown = null;
 		let segments: SponsorSegment[] = [];
 		const skipped = new Set<number>();
-		const sponsorAbort = new AbortController();
+		let sponsorRequest: AbortController | undefined;
+		let sponsorQuery = "";
+		let failureRequest: AbortController | undefined;
 
 		function durationOf() {
 			return Number.isFinite(audio.duration) && audio.duration > 0
@@ -375,7 +385,7 @@ export function AudioDeck({
 			pendingHandoff?.deck.setOutputLevel(volumeLevel);
 		};
 		deck.setVocalLevel(latest.current.vocalLevel);
-		refreshSponsorRef.current = refreshSegments;
+		refreshSponsorRef.current = loadSponsorSegments;
 
 		controls.current = {
 			position: positionOf,
@@ -391,6 +401,8 @@ export function AudioDeck({
 				emit("paused");
 			},
 			resume: () => {
+				failureRequest?.abort();
+				failureRequest = undefined;
 				wantsPlayback = true;
 				needsGesture = false;
 				persistNow();
@@ -429,6 +441,7 @@ export function AudioDeck({
 		}
 		const onLoadedMetadata = () => {
 			applySeek();
+			loadSponsorSegments(latest.current.skipPromotions, latest.current.sponsorCategories);
 			refreshSegments();
 			if (!wantsPlayback || needsGesture) emit("paused");
 			else if (!ready || buffering) emit("loading");
@@ -467,7 +480,7 @@ export function AudioDeck({
 		const onPause = () => {
 			clearWait();
 			buffering = false;
-			if (audio.paused && !audio.ended && !needsGesture) {
+			if (audio.paused && !audio.ended && !audio.error && !needsGesture) {
 				cancelHandoff();
 				finishFade(true);
 				wantsPlayback = false;
@@ -566,15 +579,32 @@ export function AudioDeck({
 			}
 		};
 		function onError() {
+			if (!active || failureRequest) return;
+			clearWait();
+			sponsorRequest?.abort();
 			cancelHandoff();
 			finishFade(true);
 			needsGesture = false;
-			emit(
-				"error",
-				track.source === "youtube"
-					? "Não foi possível reproduzir esta faixa no momento."
-					: "Arquivo ausente ou formato não suportado neste dispositivo.",
-			);
+			if (track.source !== "youtube") {
+				emit("error", "Arquivo ausente ou formato não suportado neste dispositivo.");
+				return;
+			}
+			if (isTauri() || !audio.src || !wantsPlayback) {
+				emit("error", directStreamFailure);
+				return;
+			}
+			const controller = new AbortController();
+			failureRequest = controller;
+			const attempt = playAttempt;
+			const timer = window.setTimeout(() => controller.abort(), 6000);
+			void streamNeedsSession(audio.src, controller.signal).then((needsSession) => {
+				if (!active || attempt !== playAttempt || !wantsPlayback) return;
+				if (needsSession) latest.current.onSessionRequired();
+				else emit("error", directStreamFailure);
+			}).finally(() => {
+				clearTimeout(timer);
+				if (failureRequest === controller) failureRequest = undefined;
+			});
 		}
 		const onTimeUpdate = () => checkSkip();
 
@@ -589,38 +619,31 @@ export function AudioDeck({
 		audio.addEventListener("error", onError);
 		audio.addEventListener("timeupdate", onTimeUpdate);
 
-		if (track.source === "youtube") {
-			if (
-				latest.current.skipPromotions &&
-				/^[\w-]{11}$/.test(track.id) &&
-				latest.current.sponsorCategories.length > 0
-			) {
-				const categories = latest.current.sponsorCategories.length
-					? latest.current.sponsorCategories
-					: DEFAULT_SPONSOR_CATEGORIES;
-				const query = new URLSearchParams({
-					videoID: track.id,
-					categories: JSON.stringify(categories),
-					actionTypes: JSON.stringify(["skip"]),
-				});
-				const timerId = window.setTimeout(() => sponsorAbort.abort(), 7000);
-				void fetch(`https://sponsor.ajay.app/api/skipSegments?${query}`, {
-					signal: sponsorAbort.signal,
+		function loadSponsorSegments(enabled: boolean, categories: SponsorCategory[]) {
+			const eligible = enabled && categories.length && audio.readyState >= 1 && !audio.error
+				&& track.source === "youtube" && /^[\w-]{11}$/.test(track.id);
+			const query = eligible ? new URLSearchParams({ videoID: track.id, categories: JSON.stringify(categories), actionTypes: '["skip"]' }).toString() : "";
+			if (sponsorQuery === query) return;
+			sponsorQuery = query;
+			sponsorRequest?.abort();
+			rawSponsor = null;
+			segments = [];
+			skipped.clear();
+			if (!query) return;
+			const controller = new AbortController();
+			sponsorRequest = controller;
+			const timer = window.setTimeout(() => controller.abort(), 7000);
+			void fetch(`https://sponsor.ajay.app/api/skipSegments?${query}`, { signal: controller.signal })
+				.then((response) => response.ok ? response.json() : []) // 404: no matching segments.
+				.then((data) => {
+					if (!active || controller.signal.aborted) return;
+					rawSponsor = data;
+					refreshSegments();
 				})
-					.then((response) =>
-						response.ok ? response.json() : response.status === 404 ? [] : null,
-					)
-					.then((data) => {
-						if (!active || !data) return;
-						rawSponsor = data;
-						refreshSegments();
-					})
-					.catch(() => {
-						/* SponsorBlock is optional; continue playback silently if unavailable. */
-					})
-					.finally(() => window.clearTimeout(timerId));
-			}
+				.catch(() => {}) // Optional metadata must never change the transport state.
+				.finally(() => window.clearTimeout(timer));
 		}
+		loadSponsorSegments(latest.current.skipPromotions, latest.current.sponsorCategories);
 		const onVisibilityChange = () => {
 			if (document.visibilityState === "hidden") persistNow();
 		};
@@ -716,7 +739,8 @@ export function AudioDeck({
 			window.removeEventListener("pagehide", persistNow);
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 			clearInterval(timer);
-			sponsorAbort.abort();
+			sponsorRequest?.abort();
+			failureRequest?.abort();
 			controls.current = null;
 			syncVolumeRef.current = null;
 			refreshSponsorRef.current = null;
@@ -757,6 +781,10 @@ export function useQueue() {
 		() => readSession()?.queue ?? [],
 	);
 	const [key, setKey] = useState(() => readSession()?.key ?? "");
+	const [official, setOfficial] = useState<{ key: string; position: number; playing: boolean } | null>(() => {
+		const saved = readSession();
+		return !isTauri() && saved?.official ? { key: saved.key, position: saved.position, playing: saved.playing } : null;
+	});
 	const [shuffle, setShuffle] = useState(() =>
 		readPreference("shuffle", false),
 	);
@@ -792,6 +820,7 @@ export function useQueue() {
 		);
 	}, [queue, index, current, shuffle, repeat]);
 	function advance(targetKey: string, handoff?: Handoff) {
+		setOfficial(null);
 		writeSession({ key: targetKey, position: handoff?.event.position ?? 0, playing: true });
 		setState(handoff?.event ?? { status: "loading", position: 0, duration: 0 });
 		setMix(handoff?.visual ?? null);
@@ -815,6 +844,7 @@ export function useQueue() {
 			return;
 		}
 		controls.current?.pause();
+		setOfficial(null);
 		setState(
 			targetKey
 				? { status: "loading", position: 0, duration: 0 }
@@ -918,6 +948,7 @@ export function useQueue() {
 	function toggle() {
 		if (!current && queue[0]) select(queue[0].key);
 		else if (state.status === "playing" || state.status === "loading") controls.current?.pause();
+		else if (official?.key === key) controls.current?.resume();
 		else if (state.status === "error" && current) append(current.track, true);
 		else controls.current?.resume();
 	}
@@ -932,6 +963,7 @@ export function useQueue() {
 
 	function clear() {
 		controls.current?.pause();
+		setOfficial(null);
 		setQueue([]);
 		setKey("");
 		setState({ status: "paused", position: 0, duration: 0 });
@@ -954,8 +986,32 @@ export function useQueue() {
 		});
 	}
 
+	function openOfficial() {
+		if (isTauri() || current?.track.source !== "youtube" || !/^[\w-]{11}$/.test(current.track.id)) return;
+		const position = controls.current?.position() ?? state.position;
+		controls.current?.pause();
+		pendingRestore = null;
+		const start = { key, position, playing: true };
+		writeSession({ ...start, official: true });
+		setState({ status: "loading", position, duration: state.duration });
+		setOfficial(start);
+	}
+
+	function closeOfficial() {
+		const position = controls.current?.position() ?? state.position;
+		controls.current?.pause();
+		pendingRestore = { key, position, playing: false };
+		writeSession({ ...pendingRestore, official: false });
+		setState({ status: "paused", position, duration: state.duration });
+		setOfficial(null);
+	}
+
 	return {
 		queue,
+		official: official?.key === key ? official : null,
+		openOfficial,
+		closeOfficial,
+		saveOfficialPosition: (position: number, playing: boolean) => writeSession({ key, position, playing, official: true }),
 		current,
 		next,
 		mix: mix?.toKey === key ? mix : null,

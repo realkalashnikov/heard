@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from "react";
+import type { Entry } from "../packages/core/src/catalog";
+import { X } from "./icons";
+import type { Transport, TransportEvent } from "./playback";
+
+type Api = { Player: typeof YT.Player };
+const sdk = window as Window & { YT?: Api; onYouTubeIframeAPIReady?: () => void };
+let loading: Promise<Api> | undefined;
+
+function loadPlayerApi(): Promise<Api> {
+	if (sdk.YT?.Player) return Promise.resolve(sdk.YT);
+	if (loading) return loading;
+	loading = new Promise<Api>((resolve, reject) => {
+		const script = document.createElement("script");
+		const previous = sdk.onYouTubeIframeAPIReady;
+		function cleanup() {
+			clearTimeout(timer);
+			sdk.onYouTubeIframeAPIReady = previous;
+			script.remove();
+		}
+		function failed() {
+			cleanup();
+			reject(new Error("O player do YouTube não carregou. Confira a conexão ou abra a faixa no YouTube Music."));
+		}
+		const timer = window.setTimeout(failed, 12000);
+		sdk.onYouTubeIframeAPIReady = () => {
+			if (!sdk.YT?.Player) return failed();
+			cleanup();
+			resolve(sdk.YT);
+			previous?.();
+		};
+		script.onerror = failed;
+		script.src = "https://www.youtube.com/iframe_api";
+		document.head.append(script);
+	}).catch((error) => {
+		loading = undefined;
+		throw error;
+	});
+	return loading;
+}
+
+function providerError(code: number) {
+	if (code === 101 || code === 150) return "O YouTube não permitiu tocar esta gravação nesta página. Você pode abri-la no YouTube Music.";
+	if (code === 100) return "Esta gravação não está disponível no YouTube.";
+	return "O YouTube não liberou a reprodução desta faixa no player incorporado.";
+}
+
+type Props = {
+	track: Entry;
+	start: { key: string; position: number; playing: boolean };
+	volume: number;
+	controls: React.RefObject<Transport | null>;
+	onEvent: (event: TransportEvent) => void;
+	onSave: (position: number, playing: boolean) => void;
+	onClose: () => void;
+};
+
+/** The official player remains visible and owns the transport for this occurrence. */
+export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave, onClose }: Props) {
+	const host = useRef<HTMLDivElement>(null);
+	const heading = useRef<HTMLHeadingElement>(null);
+	const latest = useRef({ volume, onEvent, onSave });
+	latest.current = { volume, onEvent, onSave };
+	const [message, setMessage] = useState("");
+	const [retry, setRetry] = useState(0);
+	const restart = useRef(start.position);
+	useEffect(() => { controls.current?.volume(volume); }, [controls, volume]);
+	useEffect(() => {
+		const container = host.current;
+		if (!container) return;
+		heading.current?.focus({ preventScroll: true });
+		const element = document.createElement("div");
+		container.replaceChildren(element);
+		let player: YT.Player | undefined;
+		let active = true;
+		let ready = false;
+		let failed = false;
+		let wantsPlay = retry > 0 || start.playing;
+		let position = restart.current;
+		let status: TransportEvent["status"] = "loading";
+		let savedAt = Date.now();
+		let hasPlayed = false;
+		function currentTime() {
+			// A new or denied iframe reports 0 even when a restore/seek is pending.
+			return hasPlayed ? (player?.getCurrentTime() ?? position) : position;
+		}
+		function emit(next: TransportEvent["status"], needsGesture = false) {
+			if (!active) return;
+			status = next;
+			position = currentTime();
+			restart.current = position;
+			latest.current.onEvent({ status, position, duration: (ready && player?.getDuration()) || track.seconds, needsGesture });
+		}
+		function save() {
+			position = currentTime();
+			latest.current.onSave(position, !failed && wantsPlay && status !== "ended");
+			savedAt = Date.now();
+		}
+		function fail(text: string) {
+			if (!active || failed) return;
+			failed = true;
+			clearTimeout(timeout);
+			wantsPlay = false;
+			player?.pauseVideo?.();
+			setMessage(text);
+			emit("error");
+			save();
+		}
+		const timeout = window.setTimeout(() => fail("O YouTube demorou a abrir o player."), 20000);
+		controls.current = {
+			position: currentTime,
+			pause: () => { wantsPlay = false; if (ready) player?.pauseVideo(); emit("paused"); save(); },
+			resume: () => { if (failed) { setRetry((n) => n + 1); return; } wantsPlay = true; if (ready) player?.playVideo(); },
+			seek: (time) => { if (Number.isFinite(time)) { position = Math.max(0, time); if (ready) player?.seekTo(position, true); } },
+			volume: (value) => { if (ready) player?.setVolume(value); },
+			vocals: () => {}, // The official player owns its audio output.
+		};
+		setMessage("");
+		emit(wantsPlay ? "loading" : "paused");
+		void loadPlayerApi().then(({ Player }) => {
+			if (!active || failed) return;
+			player = new Player(element, {
+				host: "https://www.youtube-nocookie.com",
+				width: "100%", height: "100%", videoId: track.id,
+				playerVars: { playsinline: 1, controls: 1, origin: location.origin, start: Math.floor(position) },
+				events: {
+					onReady: ({ target }) => {
+						if (!active || failed) return;
+						clearTimeout(timeout);
+						ready = true;
+						target.setVolume(latest.current.volume);
+						if (position > 0) target.seekTo(position, true);
+						if (wantsPlay) target.playVideo();
+						else { target.pauseVideo(); emit("paused"); }
+					},
+					onStateChange: ({ data }) => {
+						if (!active || !ready || failed) return;
+						switch (data) {
+							case YT.PlayerState.PLAYING: hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
+							case YT.PlayerState.PAUSED: wantsPlay = false; emit("paused"); save(); break;
+							case YT.PlayerState.BUFFERING: emit("loading"); break;
+							case YT.PlayerState.ENDED: wantsPlay = false; save(); emit("ended"); break;
+						}
+					},
+					onAutoplayBlocked: () => { if (active && !failed) emit("paused", true); },
+					onError: ({ data }) => fail(providerError(data)),
+				},
+			});
+			player.getIframe().title = `YouTube · ${track.title}`;
+		}).catch((error: unknown) => fail(error instanceof Error ? error.message : "Não foi possível abrir o player."));
+		const tick = window.setInterval(() => {
+			if (ready && status === "playing" && player?.getPlayerState() === YT.PlayerState.PLAYING) {
+				emit("playing");
+				if (Date.now() - savedAt >= 10000) save();
+			}
+		}, 500);
+		window.addEventListener("pagehide", save);
+		return () => {
+			active = false;
+			clearTimeout(timeout);
+			clearInterval(tick);
+			window.removeEventListener("pagehide", save);
+			controls.current = null;
+			player?.destroy();
+			container.replaceChildren();
+		};
+	}, [controls, start, track, retry]);
+
+	return <section className="official-player" aria-labelledby="official-title">
+		<header>
+			<div><small>Player do YouTube</small><h2 id="official-title" tabIndex={-1} ref={heading}>{track.title}</h2></div>
+			<button className="icon" type="button" onClick={onClose} aria-label="Fechar player do YouTube"><X /></button>
+		</header>
+		<div ref={host} className="official-video" />
+		<output>{message || "O áudio direto não está disponível. Você pode usar os controles do Heard ou do YouTube. Automix e redução vocal dependem do áudio direto."}</output>
+		<footer>
+			{message && <button type="button" className="pill" onClick={() => setRetry((n) => n + 1)}>Tentar novamente</button>}
+			<a href={`https://music.youtube.com/watch?v=${track.id}`} target="_blank" rel="noreferrer">Abrir no YouTube Music</a>
+		</footer>
+	</section>;
+}

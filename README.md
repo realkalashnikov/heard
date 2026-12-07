@@ -1,6 +1,6 @@
 # Heard
 
-Player de música leve e sem anúncios para **web** e **Windows 11**, com catálogo do YouTube Music, letras sincronizadas com modo Karaokê, **Automix com IA (Transition Studio)**, hub **Last.fm** e **Discord Rich Presence** nativo.
+Player de música para **web** e **Windows 11**, com catálogo do YouTube Music, letras sincronizadas com modo Karaokê, **Automix (Transition Studio)**, hub **Last.fm** e **Discord Rich Presence** nativo.
 
 [Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)
 
@@ -20,6 +20,8 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 
 [Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
 
+[Ver Que Tal tocando pelo player oficial em tela estreita](docs/que-tal-web.png). A captura mostra a gravação do catálogo após buscar outro ponto, na versão web publicada.
+
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
 | ![Tela de Ajustes limpa e direta](docs/ajustes.png) | ![Aplicativo Heard no Windows](docs/app-windows.png) |
@@ -27,6 +29,7 @@ Player de música leve e sem anúncios para **web** e **Windows 11**, com catál
 ## Destaques
 
 - **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.
+- **Player oficial na web**: experimente [Que Tal, de Marina Sena e Fleezus](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal). Quando o YouTube exige uma sessão do servidor, o Heard abre o player do YouTube na própria página para a mesma gravação. Ele tem seus próprios anúncios e restrições de incorporação. Pausa, posição e fila continuam no Heard; Automix, SponsorBlock e redução vocal dependem do áudio direto.
 - **Letras e Karaokê**: o palco de **Letras** dá espaço aos versos; letras sem sincronia ficam brancas e rolam manualmente. **Tocando agora** mantém a capa, os controles e letras opcionais. A redução vocal Mid-Side permanece entre faixas e recargas neste navegador ou app até você restaurar os vocais.
 - **Navegação e retomada**: cada tela tem um endereço próprio. O áudio segue ao navegar; recarregar mantém a faixa, sua ocorrência na fila, a posição e a intenção de tocar. Se o navegador pedir um gesto, use **Continuar de 1:23** (com o ponto salvo da sua faixa).
 - **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Durante a sobreposição, aparece **Mixando** e a próxima capa se expande a partir da anterior em **Tocando agora**. Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.

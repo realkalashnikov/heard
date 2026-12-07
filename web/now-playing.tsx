@@ -40,6 +40,7 @@ type NowPlayingProps = {
 	onAddToQueue: (entry: Entry) => void;
 	hasLastfm: boolean;
 	hasJamRoom: boolean;
+	official: boolean;
 	transition: Transition;
 	mix: ActiveMix | null;
 	position: number;
@@ -82,6 +83,7 @@ export function NowPlaying({
 	onAddToQueue,
 	hasLastfm,
 	hasJamRoom,
+	official,
 	transition,
 	mix,
 	position,
@@ -109,7 +111,7 @@ export function NowPlaying({
 }: NowPlayingProps) {
 	const track = current?.track;
 	const RepeatIcon = repeat === "one" ? RepeatOnce : Repeat;
-	const vocalsReduced = vocalLevel < 1;
+	const vocalsReduced = !official && vocalLevel < 1;
 	const vocalButton = useRef<HTMLButtonElement>(null);
 
 	return (
@@ -180,7 +182,7 @@ export function NowPlaying({
 						<div className="timeline now-timeline">
 							<span>{clock(position)}</span>
 							<output className="now-mix-tag">
-								{mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
+								{official ? "YouTube" : mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
 							</output>
 							<input
 								type="range"
@@ -326,8 +328,8 @@ export function NowPlaying({
 				<div className="now-footer-end">
 					<div className="now-vocals">
 						<button ref={vocalButton} type="button" className={`now-dock-btn ${vocalsReduced ? "is-active" : ""}`}
-							aria-label="Redução vocal" aria-pressed={vocalsReduced} disabled={!track}
-							title={vocalsReduced ? "Restaurar vocais" : "Reduzir vocais"}
+							aria-label="Redução vocal" aria-pressed={vocalsReduced} disabled={!track || official}
+							title={official ? "Disponível com áudio direto" : vocalsReduced ? "Restaurar vocais" : "Reduzir vocais"}
 							onClick={() => onSetVocalLevel(vocalsReduced ? 1 : 0.18)}>
 							<TransportGlyph name="sing" />
 						</button>

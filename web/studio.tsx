@@ -38,6 +38,7 @@ import { LyricsPage } from "./lyrics-page";
 import { Navigation } from "./navigation";
 import { NowPlaying } from "./now-playing";
 import { PlayerBar } from "./player-bar";
+import { YouTubePlayer } from "./youtube-player";
 import { QueueView } from "./queue-view";
 import { type MainPage, type Route, routeHref, useRoute } from "./routes";
 import { onProfileSync, pullLocalProfile } from "./sync";
@@ -184,7 +185,7 @@ export function Studio() {
 	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const discord = useDiscord(player.current?.key, track, player.state, {
 		page: page === "playlist" ? "library" : page === "playing" && nowLyrics ? "lyrics" : page,
-		karaokeActive: vocalLevel < 0.85,
+		karaokeActive: !player.official && vocalLevel < 0.85,
 		lastfmUser: lastfm.account?.user,
 		queueCount: player.queue.length,
 		detailTitle: detail?.title,
@@ -791,6 +792,7 @@ export function Studio() {
 							onAddToQueue={(entry) => actions.add(entry)}
 							hasLastfm={Boolean(lastfm.account)}
 							hasJamRoom={Boolean(jam.room)}
+							official={Boolean(player.official)}
 							transition={transition}
 							mix={player.mix}
 							position={player.state.position}
@@ -857,7 +859,11 @@ export function Studio() {
 				}}
 			/>
 
-			{player.current && track && (
+			{player.official && track ? (
+				<YouTubePlayer key={player.official.key} track={track} start={player.official}
+					controls={player.controls} volume={effectiveVolume} onEvent={player.onEvent}
+					onSave={player.saveOfficialPosition} onClose={player.closeOfficial} />
+			) : player.current && track && (
 				<AudioDeck
 					itemKey={player.current.key}
 					onMix={setLastMix}
@@ -865,6 +871,7 @@ export function Studio() {
 					next={player.next}
 					transition={transition}
 					onAdvance={player.advance}
+					onSessionRequired={player.openOfficial}
 					track={track}
 					controls={player.controls}
 					onEvent={player.onEvent}
@@ -907,9 +914,11 @@ export function Studio() {
 					<button type="button" className="pill accent" onClick={player.toggle}>Continuar de {clock(player.state.position)}</button>
 				</div>
 			) : toastText && (
-				<output className="toast" aria-live="polite">
-					<span>{toastText}</span>
+				<div className="toast" data-error={Boolean(!notice && activeError)}>
+					<output>{toastText}</output>
 					{!notice && activeError && track?.source === "youtube" && (
+						<>
+						{!isTauri() && <button type="button" className="pill accent" onClick={player.openOfficial}>Tocar aqui com YouTube</button>}
 						<a
 							href={`https://music.youtube.com/watch?v=${track.id}`}
 							target="_blank"
@@ -917,6 +926,7 @@ export function Studio() {
 						>
 							Abrir no YouTube Music
 						</a>
+						</>
 					)}
 					{!notice && activeError && (
 						<button
@@ -928,7 +938,7 @@ export function Studio() {
 							<X size={14} />
 						</button>
 					)}
-				</output>
+				</div>
 			)}
 		</div>
 	);

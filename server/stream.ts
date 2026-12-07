@@ -139,6 +139,9 @@ function getStreamClient(): Promise<Innertube> {
 
 const streamCache = new Map<string, ResolvedStream>();
 const pendingResolutions = new Map<string, Promise<ResolvedStream>>();
+// An <audio> error does not include HTTP headers. Its diagnostic HEAD should
+// not repeat all the upstream player requests for the same denied stream.
+const loginRequiredUntil = new Map<string, number>();
 
 function clientHeaders(client: StreamClient): Record<string, string> {
 	if (client === "IOS") return { "User-Agent": Constants.CLIENTS.IOS.USER_AGENT };
@@ -165,6 +168,8 @@ async function resolveStream(
 	forceRefresh = false,
 ): Promise<ResolvedStream> {
 	const key = `${videoId}:${codec}`;
+	if ((loginRequiredUntil.get(key) ?? 0) > Date.now()) throw new StreamLoginRequired();
+	loginRequiredUntil.delete(key);
 	if (!forceRefresh) {
 		const cached = streamCache.get(key);
 		if (cached && cached.expiresAt > Date.now()) return cached;
@@ -210,7 +215,14 @@ async function resolveStream(
 				console.warn('stream: player request failed', client, error instanceof Error ? error.name : 'unknown');
 			}
 		}
-		if (loginRequired === CLIENTS.length) throw new StreamLoginRequired();
+		if (loginRequired === CLIENTS.length) {
+			if (loginRequiredUntil.size >= 200) {
+				const oldest = loginRequiredUntil.keys().next();
+				if (!oldest.done) loginRequiredUntil.delete(oldest.value);
+			}
+			loginRequiredUntil.set(key, Date.now() + 15000);
+			throw new StreamLoginRequired();
+		}
 		throw new Error("Stream de áudio indisponível para esta faixa.");
 	})();
 
@@ -228,7 +240,7 @@ function setCorsHeaders(res: ServerResponse) {
 	res.setHeader("Access-Control-Allow-Headers", "Range");
 	res.setHeader(
 		"Access-Control-Expose-Headers",
-		"Content-Range, Content-Length, Accept-Ranges",
+		"Content-Range, Content-Length, Accept-Ranges, X-Heard-Stream-Error",
 	);
 	res.setHeader("Accept-Ranges", "bytes");
 	res.setHeader("Cache-Control", "no-store");
@@ -393,6 +405,7 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 		}
 	} catch (error) {
 		if (!res.headersSent) {
+			if (error instanceof StreamLoginRequired) res.setHeader("X-Heard-Stream-Error", "upstream-session-required");
 			res.setHeader("Content-Type", "application/json");
 			res
 				.writeHead(error instanceof StreamLoginRequired ? 503 : 502)

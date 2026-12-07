@@ -13,4 +13,6 @@
 
 **Ambientes.** Vite monta os handlers de `server/` em `/api` na mesma origem por padrão, mesmo se `VITE_API_ORIGIN` apontar para loopback. Na Vercel, `api/` exporta os mesmos handlers. Pages e o app instalado usam o backend hospedado (`web/music.tsx`); a UI do Tauri vem do mesmo build de `web/`. `.env.example` lista configuração; `VITE_` é público. Um sucesso em localhost não valida a rede de saída da função na Vercel.
 
+Na web, `web/playback.tsx` pode entregar o transporte de uma ocorrência a `web/youtube-player.tsx`. Isso ocorre quando o usuário tenta tocar e o servidor confirma que o YouTube exigiu uma sessão, ou por escolha após outra falha no áudio direto. O provedor controla a disponibilidade do iframe na origem real da página.
+
 **Decisões:** [áudio local](adr/0001-player-local.md), [streaming](adr/0002-streaming.md), [catálogo](adr/0003-youtube-music.md), [histórico da interface](adr/0004-interface.md), [Last.fm](adr/0005-lastfm.md). Referência de interoperabilidade: `andrey-v3-ref/NodeLink/src/lyrics/musixmatch.ts` usa o serviço desktop; o checkout irmão `andrey/apps/nodelink` tem outra versão. Nenhum dos dois é dependência de execução.
