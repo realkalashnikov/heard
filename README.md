@@ -59,7 +59,7 @@ bun run build
 
 ## Aplicativos nativos
 
-No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp), **Que Tal** tocou pela busca, avançou pela régua e retomou do ponto salvo após pausa e recarga. No Android sem Discord instalado, **Conectar Discord** abriu o Chrome. O [estado da entrega](docs/estado.md) registra os testes com e sem o Discord Social SDK. A [beta.2 disponível para download](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) é anterior a essas mudanças.
+No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp), **Que Tal** tocou pela busca, avançou pela régua e retomou do ponto salvo após pausa e recarga. No Android sem Discord instalado, **Conectar Discord** abriu o Chrome. O app também abriu o catálogo no [macOS](docs/inicio-macos-sdk.webp) e no [simulador iOS](docs/inicio-ios-sdk.webp), com e sem o SDK. O [estado da entrega](docs/estado.md) registra as medições e falhas observadas. A [beta.2 disponível para download](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) é anterior a essas mudanças.
 
 Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que contém `include/discordpp.h` do SDK oficial. Deixe a variável vazia para compilar só o player e as demais integrações. Use `bun run native` para que o instalador inclua a biblioteca da plataforma:
 
