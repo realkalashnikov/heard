@@ -27,7 +27,7 @@ jobs:
       - name: Build AppImage and deb
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: bunx tauri build --bundles appimage,deb
+        run: bun run native build --bundles appimage,deb
       - name: Upload Linux installers
         uses: actions/upload-artifact@v4
         with:
@@ -47,13 +47,7 @@ jobs:
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
       - name: Build Windows NSIS installer
-        shell: pwsh
-        run: |
-          if ($env:DISCORD_SOCIAL_SDK_ROOT) {
-            bunx tauri build --bundles nsis
-          } else {
-            bunx tauri build --bundles nsis --config '{"bundle":{"resources":null}}'
-          }
+        run: bun run native build --bundles nsis
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:

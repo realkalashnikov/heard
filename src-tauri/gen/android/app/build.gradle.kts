@@ -14,11 +14,25 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val discordAppId = System.getenv("VITE_DISCORD_APPLICATION_ID")
+    ?.trim()
+    ?.takeIf { Regex("^\\d{17,20}$").matches(it) }
+    ?: "1576246594586804347"
+
+val discordSdkRoot = System.getenv("DISCORD_SOCIAL_SDK_ROOT")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+val discordAar = discordSdkRoot
+    ?.let { file("$it/lib/release/discord_partner_sdk.aar") }
+    ?.takeIf { it.isFile }
+
 android {
     compileSdk = 36
     namespace = "io.github.realkalashnikov.heard"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
+        manifestPlaceholders["discordAppId"] = discordAppId
+        manifestPlaceholders["discordSdkEnabled"] = (discordAar != null).toString()
         applicationId = "io.github.realkalashnikov.heard"
         minSdk = 24
         targetSdk = 36
@@ -77,6 +91,10 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.lifecycle:lifecycle-process:2.10.0")
+    if (discordAar != null) {
+        implementation(files(discordAar))
+        implementation("androidx.browser:browser:1.8.0")
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")

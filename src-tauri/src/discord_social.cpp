@@ -1,24 +1,49 @@
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#define HEARD_DISCORD_EXPORT extern "C" __declspec(dllexport)
+#define HEARD_DISCORD_CALL __cdecl
+#else
+#define HEARD_DISCORD_EXPORT extern "C" __attribute__((visibility("default")))
+#define HEARD_DISCORD_CALL
+#endif
+
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
+
 #define DISCORDPP_IMPLEMENTATION
 #include <discordpp.h>
+#include "../../packages/discord/native/activity.h"
 
 namespace {
 uint64_t appId = 0, generation = 0;
+enum class Publication : int { Idle, Sending, Accepted, Rejected };
+Publication publication = Publication::Idle;
+uint64_t publicationId = 0;
 std::unique_ptr<discordpp::Client> client;
-std::wstring refreshToken, accessToken, pendingError, committedToken;
-std::wstring title, artist, album, cover, userProfile;
+std::string refreshToken, accessToken, pendingError, committedToken;
+std::string title, artist, album, cover, userProfile;
 int64_t started = 0, ends = 0;
 bool ready = false, refreshing = false, active = false;
 bool retriedClose = false, tokenRevoked = false;
 
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+constexpr const char* kRedirectConfigHint = "discord-<AppID>:/authorize/callback";
+#else
+constexpr const char* kRedirectConfigHint = "http://127.0.0.1/callback";
+#endif
+
 bool ensureSdkLoaded() {
+#ifdef _WIN32
   if (GetModuleHandleW(L"discord_partner_sdk.dll") || LoadLibraryW(L"discord_partner_sdk.dll")) {
     return true;
   }
@@ -38,33 +63,14 @@ bool ensureSdkLoaded() {
     }
   }
   return false;
+#else
+  return true;
+#endif
 }
 
-std::wstring utf8(const std::string& value) {
-  if (value.empty()) return {};
-  int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0);
-  if (!count) return {};
-  std::wstring result(count, L'\0');
-  MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), count);
-  return result;
-}
+using heard::clean;
 
-std::string narrow(const std::wstring& value) {
-  if (value.empty()) return {};
-  int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
-  if (!count) return {};
-  std::string result(count, '\0');
-  WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), static_cast<int>(value.size()), result.data(), count, nullptr, nullptr);
-  return result;
-}
-
-std::wstring clean(std::wstring value, size_t max) {
-  value.erase(std::remove_if(value.begin(), value.end(), [](wchar_t c) { return c < 0x20 || c == 0x7f; }), value.end());
-  if (value.size() > max) value.resize(max);
-  return value;
-}
-
-void fail(const std::wstring& message) {
+void fail(const std::string& message) {
   pendingError = message;
   active = false;
   ready = false;
@@ -72,36 +78,27 @@ void fail(const std::wstring& message) {
 
 void publish() {
   if (!client || !ready) return;
+  const auto id = ++publicationId;
   if (title.empty()) {
+    publication = Publication::Idle;
     client->ClearRichPresence();
     return;
   }
-  discordpp::Activity activity;
-  activity.SetType(discordpp::ActivityTypes::Listening);
-  activity.SetDetails(narrow(clean(title, 128)));
-  const auto byline = artist.empty() ? album : artist + (album.empty() ? L"" : L" · " + album);
-  if (!byline.empty()) activity.SetState(narrow(clean(byline, 128)));
-  if (started > 0) {
-    discordpp::ActivityTimestamps time;
-    time.SetStart(static_cast<uint64_t>(started) * 1000);
-    if (ends > started) time.SetEnd(static_cast<uint64_t>(ends) * 1000);
-    activity.SetTimestamps(std::optional<discordpp::ActivityTimestamps>(time));
-  }
+  auto activity = heard::listening(title, artist, album, cover, started, ends);
   const bool hasCover = !cover.empty();
-  if (hasCover) {
-    discordpp::ActivityAssets assets;
-    assets.SetLargeImage(narrow(cover));
-    if (!album.empty()) assets.SetLargeText(narrow(clean(album, 128)));
-    activity.SetAssets(std::optional<discordpp::ActivityAssets>(assets));
-  }
-  const auto current = generation;
-  client->UpdateRichPresence(activity, [activity, current, hasCover](discordpp::ClientResult result) mutable {
-    if (!client || current != generation) return;
-    if (!result.Successful() && hasCover &&
-        (result.ToString().find("Unable to resolve large image asset:") != std::string::npos ||
-         result.ToString().find("Unable to resolve small image asset:") != std::string::npos)) {
+  publication = Publication::Sending;
+  auto acknowledge = [id](const discordpp::ClientResult& result) {
+    if (ready && id == publicationId) {
+      publication = result.Successful() ? Publication::Accepted : Publication::Rejected;
+    }
+  };
+  client->UpdateRichPresence(activity, [activity, id, hasCover, acknowledge](discordpp::ClientResult result) mutable {
+    if (!client || !ready || id != publicationId) return;
+    if (!result.Successful() && hasCover && heard::unresolvedAsset(result)) {
       activity.SetAssets(std::nullopt);
-      client->UpdateRichPresence(std::move(activity), [](discordpp::ClientResult) {});
+      client->UpdateRichPresence(std::move(activity), acknowledge);
+    } else {
+      acknowledge(result);
     }
   });
 }
@@ -112,7 +109,7 @@ void connectToken(const std::string&, uint64_t);
 void refresh(uint64_t current) {
   if (!client || current != generation || refreshing || refreshToken.empty()) return;
   refreshing = true;
-  client->RefreshToken(appId, narrow(refreshToken), [current](auto result, auto access, auto nextRefresh, auto, auto, auto) {
+  client->RefreshToken(appId, refreshToken, [current](auto result, auto access, auto nextRefresh, auto, auto, auto) {
     if (!client || current != generation) return;
     refreshing = false;
     if (!result.Successful() || access.empty()) {
@@ -122,16 +119,16 @@ void refresh(uint64_t current) {
         committedToken.clear();
         accessToken.clear();
         tokenRevoked = true;
-        fail(L"Autorização expirada ou revogada. Clique em Autorizar novamente.");
+        fail("Autorização expirada ou revogada. Clique em Autorizar novamente.");
       } else {
-        fail(L"Falha temporária ao renovar Discord. A autorização foi preservada.");
+        fail("Falha temporária ao renovar Discord. A autorização foi preservada.");
       }
       return;
     }
     tokenRevoked = false;
-    accessToken = utf8(access);
-    if (!nextRefresh.empty()) refreshToken = utf8(nextRefresh);
-    connectToken(access, current);
+    accessToken = std::move(access);
+    if (!nextRefresh.empty()) refreshToken = std::move(nextRefresh);
+    connectToken(accessToken, current);
   });
 }
 
@@ -140,10 +137,15 @@ void connectToken(const std::string& token, uint64_t current) {
   client->UpdateToken(discordpp::AuthorizationTokenType::Bearer, token, [current](discordpp::ClientResult result) {
     if (!client || current != generation) return;
     if (!result.Successful()) {
-      fail(L"Discord recusou a autorização. Tente reconectar.");
+      fail("Discord recusou a autorização. Tente reconectar.");
       return;
     }
-    client->Connect();
+    // Refreshing a healthy connection only replaces its token. Let the SDK finish
+    // reconnecting after a network interruption instead of opening another session.
+    const auto status = client->GetStatus();
+    if (status == discordpp::Client::Status::Disconnected || status == discordpp::Client::Status::Disconnecting) {
+      client->Connect();
+    }
   });
 }
 
@@ -159,11 +161,11 @@ void authorize(uint64_t current) {
     if (!result.Successful() || code.empty() || redirect.empty()) {
       const auto detail = result.Error();
       if (detail == "invalid_scope") {
-        fail(L"OAuth2 Discord recusado (invalid_scope). Ative o Discord Social SDK neste app no Developer Portal (Getting Started → Enable Social SDK).");
+        fail("OAuth2 Discord recusado (invalid_scope). Ative o Discord Social SDK neste app no Developer Portal (Getting Started → Enable Social SDK).");
       } else if (!detail.empty()) {
-        fail(L"OAuth2 Discord recusado (" + utf8(detail) + L"). Ative Public Client e http://127.0.0.1/callback no portal do app.");
+        fail(std::string("OAuth2 Discord recusado (") + detail + "). Ative Public Client e " + kRedirectConfigHint + " no portal do app.");
       } else {
-        fail(L"Autorização Discord cancelada ou bloqueada. Verifique Public Client e redirect http://127.0.0.1/callback no portal.");
+        fail(std::string("Autorização Discord cancelada ou bloqueada. Verifique Public Client e redirect ") + kRedirectConfigHint + " no portal.");
       }
       return;
     }
@@ -172,35 +174,35 @@ void authorize(uint64_t current) {
       if (!exchangeResult.Successful() || access.empty() || refreshValue.empty()) {
         const auto detail = exchangeResult.Error();
         if (!detail.empty()) {
-          fail(L"OAuth2 Discord falhou (" + utf8(detail) + L"). Verifique Public Client e http://127.0.0.1/callback.");
+          fail(std::string("OAuth2 Discord falhou (") + detail + "). Verifique Public Client e " + kRedirectConfigHint + ".");
         } else {
-          fail(L"OAuth2 Discord falhou. Verifique Public Client e redirect http://127.0.0.1/callback.");
+          fail(std::string("OAuth2 Discord falhou. Verifique Public Client e redirect ") + kRedirectConfigHint + ".");
         }
         return;
       }
       tokenRevoked = false;
-      accessToken = utf8(access);
-      refreshToken = utf8(refreshValue);
-      connectToken(access, current);
+      accessToken = std::move(access);
+      refreshToken = std::move(refreshValue);
+      connectToken(accessToken, current);
     });
   });
 }
 } // namespace
 
-extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t* applicationId, const wchar_t* savedToken, bool interactive) {
+HEARD_DISCORD_EXPORT void HEARD_DISCORD_CALL heard_discord_start(const char* applicationId, const char* savedToken, bool interactive) {
   if (active) return;
   if (!ensureSdkLoaded()) {
-    fail(L"Biblioteca discord_partner_sdk.dll não encontrada.");
+    fail("Biblioteca discord_partner_sdk não encontrada.");
     return;
   }
   try {
-    appId = std::stoull(narrow(applicationId ? applicationId : L""));
+    appId = std::stoull(applicationId ? applicationId : "");
   } catch (...) {
-    fail(L"Application ID Discord inválido.");
+    fail("Application ID Discord inválido.");
     return;
   }
   if (appId < 10000000000000000ULL || appId > 9999999999999999999ULL) {
-    fail(L"Application ID Discord inválido.");
+    fail("Application ID Discord inválido.");
     return;
   }
   pendingError.clear();
@@ -209,7 +211,7 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
   retriedClose = false;
   tokenRevoked = false;
   active = true;
-  refreshToken = !interactive && savedToken ? savedToken : L"";
+  refreshToken = !interactive && savedToken ? savedToken : "";
   committedToken = refreshToken;
   accessToken.clear();
   client = std::make_unique<discordpp::Client>();
@@ -218,28 +220,34 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
   client->SetStatusChangedCallback([current](auto status, auto error, int32_t) {
     if (!client || current != generation) return;
     ready = status == discordpp::Client::Status::Ready;
+    if (!ready) {
+      ++publicationId;
+      publication = Publication::Idle;
+    }
     if (ready) {
       retriedClose = false;
       userProfile.clear();
       if (auto me = client->GetCurrentUserV2()) {
-        const auto disp = clean(utf8(me->DisplayName()), 80);
-        const auto uname = clean(utf8(me->Username()), 64);
-        const auto avatar = utf8(me->AvatarUrl(
+        const auto disp = clean(me->DisplayName(), 80);
+        const auto uname = clean(me->Username(), 64);
+        const auto avatar = me->AvatarUrl(
             discordpp::UserHandle::AvatarType::Png,
-            discordpp::UserHandle::AvatarType::Png));
-        userProfile = disp + L"\n" + uname + L"\n" + avatar;
+            discordpp::UserHandle::AvatarType::Png);
+        userProfile = disp + "\n" + uname + "\n" + avatar;
       }
       publish();
+    } else if (status != discordpp::Client::Status::Disconnected) {
+      return;
     } else if (error == discordpp::Client::Error::UnexpectedClose) {
       if (!refreshing && !refreshToken.empty() && !retriedClose) {
         retriedClose = true;
         refresh(current);
       } else {
-        fail(L"Conexão Discord encerrada. Clique em Autorizar novamente.");
+        fail("Conexão Discord encerrada. Clique em Autorizar novamente.");
       }
     } else if (error == discordpp::Client::Error::ConnectionFailed ||
                error == discordpp::Client::Error::ConnectionCanceled) {
-      fail(L"Não foi possível conectar ao Discord. Verifique sua conexão.");
+      fail("Não foi possível conectar ao Discord. Verifique sua conexão.");
     }
   });
   client->SetTokenExpirationCallback([current] { refresh(current); });
@@ -248,12 +256,15 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_start(const wchar_t*
   } else if (!refreshToken.empty()) {
     refresh(current);
   } else {
-    fail(L"Autorize o Discord em Ajustes para exibir sua presença.");
+    fail("Autorize o Discord em Integrações para exibir sua presença.");
   }
 }
 
-extern "C" __declspec(dllexport) void __cdecl heard_discord_stop() {
+HEARD_DISCORD_EXPORT void HEARD_DISCORD_CALL heard_discord_stop() {
   ++generation;
+  ++publicationId;
+  publication = Publication::Idle;
+  const bool wasReady = ready;
   active = false;
   ready = false;
   refreshing = false;
@@ -272,44 +283,48 @@ extern "C" __declspec(dllexport) void __cdecl heard_discord_stop() {
   pendingError.clear();
   if (client) {
     client->AbortAuthorize();
-    client->ClearRichPresence();
+    if (wasReady) client->ClearRichPresence();
     client->Disconnect();
     client.reset();
   }
 }
 
-extern "C" __declspec(dllexport) void __cdecl heard_discord_set_activity(const wchar_t* song, const wchar_t* by, const wchar_t* record, const wchar_t* image, int64_t start, int64_t end) {
-  title = clean(song ? song : L"", 128);
-  artist = clean(by ? by : L"", 128);
-  album = clean(record ? record : L"", 128);
-  cover = image ? image : L"";
-  if (cover.rfind(L"https://", 0) != 0 || cover.size() > 2048) cover.clear();
+HEARD_DISCORD_EXPORT void HEARD_DISCORD_CALL heard_discord_set_activity(const char* song, const char* by, const char* record, const char* image, int64_t start, int64_t end) {
+  title = clean(song ? song : "", 128);
+  artist = clean(by ? by : "", 128);
+  album = clean(record ? record : "", 128);
+  cover = image ? image : "";
+  if (cover.rfind("https://", 0) != 0 || cover.size() > 2048) cover.clear();
   started = start;
   ends = end;
   publish();
 }
 
-extern "C" __declspec(dllexport) const wchar_t* __cdecl heard_discord_refresh_token() {
+HEARD_DISCORD_EXPORT const char* HEARD_DISCORD_CALL heard_discord_refresh_token() {
   if (!refreshToken.empty() && refreshToken != committedToken) committedToken = refreshToken;
   return committedToken.c_str();
 }
 
-extern "C" __declspec(dllexport) bool __cdecl heard_discord_token_revoked() {
+HEARD_DISCORD_EXPORT bool HEARD_DISCORD_CALL heard_discord_token_revoked() {
   return tokenRevoked;
 }
 
-extern "C" __declspec(dllexport) const wchar_t* __cdecl heard_discord_error() {
+HEARD_DISCORD_EXPORT const char* HEARD_DISCORD_CALL heard_discord_error() {
   return pendingError.c_str();
 }
 
-extern "C" __declspec(dllexport) bool __cdecl heard_discord_ready() {
+HEARD_DISCORD_EXPORT bool HEARD_DISCORD_CALL heard_discord_ready() {
   return ready;
 }
 
-extern "C" __declspec(dllexport) const wchar_t* __cdecl heard_discord_user() {
+HEARD_DISCORD_EXPORT int HEARD_DISCORD_CALL heard_discord_publication() {
+  return static_cast<int>(publication);
+}
+
+HEARD_DISCORD_EXPORT const char* HEARD_DISCORD_CALL heard_discord_user() {
   return userProfile.c_str();
 }
 
-extern "C" __declspec(dllexport) void __cdecl heard_discord_poll() {
+HEARD_DISCORD_EXPORT void HEARD_DISCORD_CALL heard_discord_poll() {
   if (client) discordpp::RunCallbacks();
 }

@@ -16,6 +16,11 @@
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
+# If you keep the line number information, uncomment this
+# to hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keep class com.discord.** { *; }
+-keep class org.webrtc.** { *; }
+-dontwarn com.discord.**
+-dontwarn org.webrtc.**

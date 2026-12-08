@@ -20,6 +20,8 @@ Builds que incluem o [Discord Social SDK](https://docs.discord.com/developers/di
 
 O refresh token é salvo no Cofre do Windows ou em arquivo privado de dados do aplicativo nas outras plataformas. Reabrir o app com presença ligada reutiliza a autorização. **Desconectar** no nativo interrompe a publicação e conserva a autorização; **Opções avançadas → Autorizar novamente** permite refazer o vínculo. Builds sem SDK mostram **SDK ausente** e preservam o player. Consulte as execuções e plataformas verificadas em [Estado da entrega](estado.md).
 
+**Verificar no app:** abra **Discord → Conectar Discord**, autorize no navegador e volte ao Heard. Com **Ouvindo música** ativo, toque a faixa pela busca. A tela de integração distingue **Conectado** de **Atividade aceita pelo Discord**; **Enviar novamente** repete a última publicação rejeitada. Em outra conta, confira o título e os artistas no perfil do ouvinte. Para testar Last.fm, pause a faixa, ative **Explorando o Last.fm** e abra essa seção. O APK ARM64 foi exercitado sem instalar o Discord; a resolução do endereço de retorno já foi verificada, mas o vínculo real no Android segue pendente.
+
 ## Controles do sistema
 
 O player informa faixa, estado e posição via Media Session do navegador/WebView. Os botões de reprodução, anterior/próxima e busca dependem do suporte do sistema operacional e do host. No Android, controle com o app em primeiro plano; serviço de reprodução em segundo plano e validação em aparelho ainda não fazem parte deste build.

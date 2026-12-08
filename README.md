@@ -59,11 +59,15 @@ bun run build
 
 ## Aplicativos nativos
 
-Consulte [integrações e controles do sistema](docs/presenca-e-controles.md) e `.env.example`.
+No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp), **Que Tal** tocou pela busca e avançou pela régua. O [estado da entrega](docs/estado.md) registra os testes com e sem o Discord Social SDK. A [beta.2 disponível para download](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) é anterior a essas mudanças.
 
-- **Windows**: o Application ID do Discord pode ser ajustado na página **Discord** ou via `VITE_DISCORD_APPLICATION_ID`. Com `DISCORD_SOCIAL_SDK_ROOT` configurado:
-  - Instalador NSIS: `bunx tauri build --bundles nsis`
-  - Executável portátil: `bunx tauri build --no-bundle` (`src-tauri/target/release/heard.exe`)
-- **Android**: `bunx tauri android build --debug --apk --target aarch64 --ci` gera `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk` (APK de depuração arm64; exige `ANDROID_HOME`/NDK e testes em dispositivo físico).
+Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que contém `include/discordpp.h` do SDK oficial. Deixe a variável vazia para compilar só o player e as demais integrações. Use `bun run native` para que o instalador inclua a biblioteca da plataforma:
+
+- **Windows:** `bun run native build --bundles nsis`. Para a pasta portátil, use `--no-bundle` e mantenha a DLL ao lado de `heard.exe`.
+- **Linux x86_64:** `bun run native build --bundles appimage,deb`.
+- **Android ARM64:** `bun run native android build --apk --target aarch64 --ci` com SDK/NDK Android configurados.
+- **macOS:** `bun run native build --bundles app` em um Mac. Para **iOS**, use Xcode em um Mac Apple Silicon: `bun run native ios init` e `bun run native ios build`. São alvos preparados no código; consulte os resultados por plataforma antes de distribuir.
+
+Veja [como conectar e verificar a presença](docs/presenca-e-controles.md) e a configuração em `.env.example`.
 
 Licença: **GPL-3.0-only**. Sem telemetria.
