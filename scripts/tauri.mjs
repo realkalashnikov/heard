@@ -31,6 +31,7 @@ try {
 		plist = path;
 		bundle = {
 			iOS: {
+				minimumSystemVersion: "15.1",
 				frameworks: [resolve(root, "lib/release/discord_partner_sdk.xcframework")],
 				infoPlist: plist,
 			},
@@ -39,7 +40,7 @@ try {
 		// Cargo stages the library selected for the target before Tauri bundles it.
 		if (process.platform === "win32") bundle = { resources: { "resources/discord_partner_sdk.dll": "discord_partner_sdk.dll" } };
 		if (process.platform === "linux") bundle = { resources: { "resources/libdiscord_partner_sdk.so": "libdiscord_partner_sdk.so" } };
-		if (process.platform === "darwin") bundle = { macOS: { frameworks: ["resources/libdiscord_partner_sdk.dylib"] } };
+		if (process.platform === "darwin") bundle = { macOS: { minimumSystemVersion: "12.0", frameworks: ["resources/libdiscord_partner_sdk.dylib"] } };
 	}
 	if (bundle) args.push("--config", JSON.stringify({ bundle }));
 	const child = Bun.spawn(["bunx", "tauri", ...args], { env, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
