@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { allowedOrigin, callback, encryptionKey, exchange, PresenceError, readGrant, returnPage, startAuthorization } from "./auth.js";
+import { allowedOrigin, authorizationReturn, callback, encryptionKey, exchange, PresenceError, startAuthorization } from "./auth.js";
 import { sdkAvailable } from "./runtime.js";
 import { createSession, forgetSession } from "./sessions.js";
 
@@ -18,13 +18,7 @@ export async function discordHandler(req: IncomingMessage, res: ServerResponse) 
 	try {
 		const query = new URL(req.url || "/", callback()).searchParams;
 		if (req.method === "GET" && query.has("state")) {
-			// Return only to the frontend that created this grant. No Discord tokens in redirects.
-			const state = query.get("state") || "";
-			const target = new URL(returnPage(readGrant(state).origin));
-			const hash = new URLSearchParams({ discord: state });
-			if (query.has("error")) hash.set("cancel", "1"); else hash.set("code", query.get("code") || "");
-			target.hash = hash.toString();
-			res.writeHead(303, { Location: target.href }).end();
+			res.writeHead(303, { Location: authorizationReturn(query) }).end();
 			return;
 		}
 		if (origin && !allowedOrigin(origin)) throw new PresenceError(403, "Origem do player desconhecida.");

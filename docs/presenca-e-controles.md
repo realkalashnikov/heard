@@ -12,6 +12,8 @@ O servidor TypeScript da Vercel troca o código PKCE (`S256`, escopos `openid sd
 
 Cada conexão da função pode durar até 300 s. A aba tenta reconectar e o servidor renova o token usando a autorização salva. Uma sessão revogada, expirada ou removida exige conectar de novo. Se duas abas usarem a mesma sessão, só uma assume a conexão por vez. O Pages e a Vercel são origens diferentes: use o mesmo site para conectar, tocar e testar a retomada.
 
+O pedido inicial de autorização vale por 10 minutos. Se demorar mais, o retorno leva de volta à integração, com a opção **Conectar Discord** para começar de novo na mesma aba. O código expirado é descartado.
+
 **Configuração de hospedagem:** o callback é `https://realkalashnikov-heard.vercel.app/api/discord`. A função precisa de Neon, `DISCORD_SESSION_KEY` (32 bytes aleatórios em base64url), do SDK Linux e de um build com seu SHA-256 conferido. `.env.example` lista os nomes; nenhuma dessas credenciais é `VITE_`. Os builds estáticos não contêm a biblioteca do SDK.
 
 ## Discord no aplicativo

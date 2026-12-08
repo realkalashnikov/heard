@@ -151,11 +151,13 @@ export function useWebDiscord(web: boolean, inspecting: boolean) {
 		const reply = new URLSearchParams(location.hash.slice(1));
 		history.replaceState(history.state, "", location.pathname + location.search);
 		const pending = sessionStorage.getItem(grantKey);
-		sessionStorage.removeItem(grantKey);
 		const fail = (message: string) => setStatus({ connected: false, failed: true, message });
-		if (!pending || reply.has("cancel")) { fail("A autorização do Discord não foi concluída."); return; }
-		const grant = JSON.parse(pending);
-		if (grant.state !== reply.get("discord")) { fail("Autorize o Discord na mesma aba em que começou."); return; }
+		let grant: { state: string; verifier: string } | null = null;
+		try { grant = pending ? JSON.parse(pending) : null; } catch { sessionStorage.removeItem(grantKey); }
+		if (!grant || grant.state !== reply.get("discord")) { fail("Autorize o Discord na mesma aba em que começou."); return; }
+		sessionStorage.removeItem(grantKey);
+		if (reply.has("expired")) { fail("O pedido de autorização expirou. Clique em Conectar Discord para tentar novamente."); return; }
+		if (reply.has("cancel")) { fail("A autorização do Discord não foi concluída."); return; }
 		setBusy(true);
 		void post<{session: string}>({ action: "confirm", state: grant.state, verifier: grant.verifier, code: reply.get("code") })
 			.then(next => { localStorage.setItem(sessionKey, next.session); setSession(next.session); })

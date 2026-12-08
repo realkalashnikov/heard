@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { discordToken, exchange, hash, production, randomKey, readGrant, returnPage, scopes, seal, startAuthorization, unseal } from "./auth";
+import { authorizationReturn, discordToken, exchange, hash, production, randomKey, readGrant, returnPage, scopes, seal, startAuthorization, unseal } from "./auth";
 import { activityLine } from "./runtime";
 
 const pages = "https://realkalashnikov.github.io";
@@ -40,6 +40,22 @@ test("renewal accepts a rotated refresh token without requesting new consent", a
 	const next = await discordToken(new URLSearchParams({ grant_type: "refresh_token", refresh_token: previous.refresh }), previous, endpoint);
 	expect(next.refresh).toBe("rotated");
 	expect(next.expires).toBeGreaterThan(Date.now());
+});
+
+test("a late Discord callback returns to its original player without forwarding or exchanging a code", () => {
+	const verifier = randomKey();
+	for (const origin of [pages, production]) {
+		const state = seal({ origin, challenge: hash(verifier), expires: Date.now() - 1 }, "oauth-state");
+		const query = new URLSearchParams({ state, code: "late-code" });
+		const target = new URL(authorizationReturn(query));
+		const result = new URLSearchParams(target.hash.slice(1));
+		expect(target.href.split("#")[0]).toBe(returnPage(origin));
+		expect(result.get("discord")).toBe(state);
+		expect(result.get("expired")).toBe("1");
+		expect(result.has("code")).toBe(false);
+		expect(() => exchange(origin, state, verifier, "late-code")).toThrow("Pedido expirado");
+	}
+	expect(() => authorizationReturn(new URLSearchParams({ state: "invalid" }))).toThrow();
 });
 
 test("the SDK receives a track or an explicit clear; fields cannot become another command", () => {

@@ -60,11 +60,28 @@ export function startAuthorization(origin: string, challenge: string) {
 	return { url: `https://discord.com/oauth2/authorize?${query}`, state };
 }
 
-export function readGrant(state: string) {
+function decodeGrant(state: string) {
 	if (!state || state.length > 2048) throw new PresenceError(400, "Retorno OAuth2 inválido.");
-	const grant = unseal<Grant>(state, "oauth-state");
+	return unseal<Grant>(state, "oauth-state");
+}
+
+export function readGrant(state: string) {
+	const grant = decodeGrant(state);
 	if (grant.expires <= Date.now()) throw new PresenceError(401, "Pedido expirado. Conecte o Discord novamente.");
 	return grant;
+}
+
+export function authorizationReturn(query: URLSearchParams) {
+	const state = query.get("state") || "";
+	const grant = decodeGrant(state);
+	const target = new URL(returnPage(grant.origin));
+	const reply = new URLSearchParams({ discord: state });
+	// A valid but late callback may return to its player, never exchange its code.
+	if (grant.expires <= Date.now()) reply.set("expired", "1");
+	else if (query.has("error")) reply.set("cancel", "1");
+	else reply.set("code", query.get("code") || "");
+	target.hash = reply.toString();
+	return target.href;
 }
 
 export type Tokens = { access: string; refresh: string; expires: number };
