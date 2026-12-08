@@ -7,6 +7,10 @@ on:
         required: true
         type: boolean
         default: true
+      linux_playback:
+        description: Play the real Que Tal search result and measure Linux audio before and after a seek and reload
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +46,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf webkit2gtk-driver python3-selenium xvfb
+      - if: matrix.target == 'linux' && inputs.linux_playback
+        run: sudo apt-get install -y ffmpeg pulseaudio pulseaudio-utils gstreamer1.0-pulseaudio gstreamer1.0-plugins-good gstreamer1.0-libav
       - if: matrix.target == 'ios'
         run: |
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -60,10 +66,13 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/social-sdk"
           echo "DISCORD_SOCIAL_SDK_ROOT=$RUNNER_TEMP/social-sdk" >> "$GITHUB_ENV"
       - name: Build and open the packaged application
+        env:
+          HEARD_CHECK_LINUX_PLAYBACK: ${{ inputs.linux_playback }}
         run: bash scripts/check-native-launch.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: screen-${{ matrix.target }}
-          path: ${{ runner.temp }}/heard-screen.png
+          path: ${{ runner.temp }}/heard-*.png
           if-no-files-found: ignore
           retention-days: 5

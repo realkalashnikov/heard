@@ -6,6 +6,8 @@ Também houve falhas no Pages: após o salto para 93,22 s, o iframe emitiu `onEr
 
 Em uma segunda verificação da busca publicada, a gravação decodificou 39.361 bytes aos 2,148 s. Após soltar em 93,209 s, avançou de 6.885 bytes aos 93,222 s para 40.876 aos 95,274 s. A mesma ocorrência, pausada em 95,478 s, retomou em 96,640 s com 25.445 bytes após recarga. O teste aguardou a gravação tanto no salto quanto na retomada.
 
+Em `1311652`, uma repetição tocou o início, mas o destino de 93,209 s não decodificou áudio em cinco minutos. O último estado da mídia foi `readyState=0`, pausado, sem duração e sem bytes; não houve `onError` nessa execução. Em uma **outra** tentativa, o salto retornou erro `5`; a recuperação preservou 93,219 s e dois anúncios começaram no iframe. Isso não confirma que a gravação retomou nessa segunda tentativa.
+
 Em `d10bff4`, o começo de **Que Tal** decodificou 38.107 bytes no Pages, mas o salto e a recuperação retornaram erro 5. Na mesma origem, um controle isolado da API do YouTube reproduziu a falha com `seekTo` nos dois domínios oficiais. No controle com `loadVideoById`, a faixa de 190,021 s avançou de 93,447 s (10.937 bytes) a 95,083 s (37.648 bytes). A revisão `c272973` usa essa operação quando o destino está além da porção carregada.
 
 | Área | Evidência | Falta confirmar |
@@ -30,5 +32,7 @@ Em `d10bff4`, o começo de **Que Tal** decodificou 38.107 bytes no Pages, mas o 
 No Android também houve uma tentativa com `MEDIA_ERR_SRC_NOT_SUPPORTED` (4), sem metadados e com zero bytes decodificados. O erro do elemento, isoladamente, não identifica a resposta do provedor. Na nova execução, os três intervalos Opus responderam `206`. A gravação avançou de 155.145 bytes aos 93,140 s para 180.801 aos 94,684 s; pausada em 97,318 s, a mesma ocorrência retomou após recarga até 98,681 s e 144.262 bytes. Em um teste independente do áudio, `topResumedActivity` confirmou **Conectar Discord → Chrome** sem o app Discord instalado.
 
 **Regressão com dados de teste:** `bun run build` e `python scripts/check-presence-transport.py` exercitam o player do build em Edge, com catálogo, WAV, sessão e WebSocket locais simulados. **Reproduzir** após falha do áudio direto mantém a segunda ocorrência de uma duplicata em 37,375 s. O teste confere a faixa e o horário enviados após um salto, reconexão com a mesma sessão, troca de faixa, pausa, Last.fm habilitado/desabilitado e desconexão. Não requer conta e não valida a exibição por outra pessoa.
+
+**Verificação de áudio no Linux:** no workflow **Native player and Discord SDK**, a opção `linux_playback` exercita a busca real dentro do DEB. O teste mede o sinal do aplicativo em uma saída PulseAudio dedicada no início, depois da régua e após recarregar a mesma ocorrência. Guarda os níveis e a tela, sem salvar o áudio.
 
 **Reproduzir verificações:** `bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`, `bun test`, `bun run build`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`, `cargo test --manifest-path src-tauri/Cargo.toml`. Atualize esta tabela quando o resultado observado mudar.

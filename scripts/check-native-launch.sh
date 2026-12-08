@@ -15,6 +15,12 @@ case ${1:?Expected linux, macos or ios} in
     deps=$(ldd "$app")
     if grep -Fq 'not found' <<< "$deps"; then echo "$deps"; exit 1; fi
     if $has_sdk; then grep -F 'libdiscord_partner_sdk.so =>' <<< "$deps"; else ! grep -F 'discord_partner_sdk' <<< "$deps" || exit 1; fi
+    if [[ ${HEARD_CHECK_LINUX_PLAYBACK:-false} == true ]]; then
+      pulseaudio --check || pulseaudio --start --exit-idle-time=-1
+      export HEARD_TEST_SINK="heard_test_$$" PULSE_SINK="heard_test_$$"
+      module=$(pactl load-module module-null-sink sink_name="$HEARD_TEST_SINK")
+      trap 'pactl unload-module "$module"' EXIT
+    fi
     xvfb-run -a -s '-screen 0 1280x900x24' env TAURI_WEBVIEW_AUTOMATION=true /usr/bin/python3 scripts/check-linux-webview.py "$app" "$has_sdk" "$temp/heard-screen.png"
     ;;
   macos)
