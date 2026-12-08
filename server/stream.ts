@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Constants, Innertube } from "youtubei.js";
+import { fetchForYouTube } from "./youtube-fetch.js";
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const MAX_CHUNK = 1_048_576;
@@ -125,11 +126,7 @@ function getStreamClient(): Promise<Innertube> {
 		visitor_data: visitorData,
 		cookie,
 		po_token: poToken,
-		fetch: Object.assign(
-			(input: RequestInfo | URL, init?: RequestInit) =>
-				fetch(input, { ...init, signal: AbortSignal.timeout(12000) }),
-			{ preconnect: fetch.preconnect },
-		),
+		fetch: fetchForYouTube,
 	}).catch((error) => {
 		clientPromise = undefined;
 		throw error;

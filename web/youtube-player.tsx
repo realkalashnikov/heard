@@ -123,7 +123,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		}
 		function recover() {
 			if (recovered.current) {
-				fail("O YouTube não iniciou o áudio neste ponto. Tente novamente para continuar da posição salva.");
+				fail(providerError(5));
 				return;
 			}
 			// After error 5 the old iframe can accept commands but never decode again.
@@ -190,8 +190,10 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 					onStateChange: ({ data }) => {
 						if (!active || !ready || failed) return;
 						switch (data) {
-							case YT.PlayerState.PLAYING: hasPlayed = true; wantsPlay = true; emit("playing"); save(); break;
-							case YT.PlayerState.PAUSED: wantsPlay = false; waitingSince = 0; emit("paused"); save(); break;
+							case YT.PlayerState.PLAYING:
+								hasPlayed = true; wantsPlay = true; setMessage(""); emit("playing"); save(); break;
+							case YT.PlayerState.PAUSED:
+								wantsPlay = false; waitingSince = 0; setMessage(""); emit("paused"); save(); break;
 							case YT.PlayerState.BUFFERING:
 								if (wantsPlay) { waitingSince ||= Date.now(); emit("loading"); }
 								break;
@@ -205,7 +207,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 					},
 					onError: ({ data }) => {
 						if (!active || failed) return;
-						if (data === 5 && wantsPlay && waitingSince) recover();
+						if (data === 5 && wantsPlay && (waitingSince || pendingSeek !== undefined)) recover();
 						else fail(providerError(data));
 					},
 				},
@@ -220,7 +222,12 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 				if (pendingSeek === undefined && position > last) { waitingSince = 0; recovered.current = false; }
 				if (Date.now() - savedAt >= 10000) save();
 			}
-			if (wantsPlay && waitingSince && Date.now() - waitingSince > 20000) recover();
+			// The public API can stay UNSTARTED throughout a pre-roll. Elapsed time
+			// alone must never pause, reload or destroy the provider's active player.
+			if (wantsPlay && waitingSince && Date.now() - waitingSince > 20000) {
+				waitingSince = 0;
+				setMessage("Aguardando o YouTube. Se houver um anúncio, a música continua depois. Se o player estiver travado, tente novamente.");
+			}
 		}, 500);
 		window.addEventListener("pagehide", save);
 		return () => {

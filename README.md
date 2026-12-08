@@ -20,7 +20,7 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 [Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
 
-**[Ouvir Que Tal no GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal)**: clique em **Tocar Que Tal, Marina Sena, Fleezus**. Você pode avançar pela régua, pausar e recarregar a página para continuar do ponto salvo. Se o YouTube travar ao abrir esse trecho, o Heard reabre o player uma vez; se o problema persistir, oferece **Tentar novamente**. [Captura em 1:35](docs/que-tal-pages.png) · [tela estreita](docs/que-tal-web.png).
+**[Ouvir Que Tal no GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal)**: clique em **Tocar Que Tal, Marina Sena, Fleezus**. Use a régua para avançar; pause e recarregue para continuar do ponto salvo. O player oficial pode mostrar um anúncio antes de retomar. Se demorar, o Heard oferece **Tentar novamente** e deixa o YouTube continuar. [Captura em 1:35](docs/que-tal-pages.png) · [tela estreita](docs/que-tal-web.png).
 
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |

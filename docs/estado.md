@@ -2,7 +2,7 @@
 
 No Pages (`8708c15`), uma execução completou o ciclo de **Que Tal**: 37.794 bytes decodificados aos 2,035 s, 48.685 aos 93,367 s e 82.432 aos 95,446 s. Pausada em 95,673 s, a mesma ocorrência retomou em 96,792 s após a recarga, com 24.263 novos bytes. Na Vercel, retomou de 95,452 s em 96,630 s com 25.456 bytes. O teste confere a duração da gravação para excluir o anúncio.
 
-Também houve falhas no Pages: o iframe aceitou `loadVideoById` após `onError(5)` mas voltou de *buffering* para *unstarted*, sem duração nem áudio. Outra retomada ficou cinco minutos em **Carregando…**. O Heard passou a recriar o iframe no ponto salvo, uma vez, e a devolver um controle de tentativa se o novo player não iniciar. Recusas de incorporação (`101`/`150`) são exibidas sem repetição automática.
+Também houve falhas no Pages: após o salto para 93,22 s, o iframe emitiu `onError(5)`. Na revisão `6a4d421`, o iframe recriado ficou em *unstarted* na API pública enquanto um anúncio de 228,881 s decodificava áudio. O timeout do Heard enviou `pauseVideo` e interrompeu esse anúncio aos 13,30 s. Agora uma demora apenas oferece uma nova tentativa: o iframe continua funcionando e o ponto da música permanece salvo. O erro de mídia explícito ainda permite reabrir o trecho uma vez; recusas `101`/`150` são exibidas sem repetição automática.
 
 | Área | Evidência | Falta confirmar |
 | --- | --- | --- |

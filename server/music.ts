@@ -1,5 +1,6 @@
 import { Innertube, YTNodes } from 'youtubei.js';
 import { coverResponse } from './cover.js';
+import { fetchForYouTube } from './youtube-fetch.js';
 import { upgradeCoverUrl, type Entry, type Kind } from '../packages/core/src/catalog.js';
 
 let client: Promise<Innertube> | undefined;
@@ -15,7 +16,7 @@ function getClient() {
     visitor_data: visitorData,
     cookie,
     po_token: poToken,
-    fetch: Object.assign((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, signal: AbortSignal.timeout(12000) }), { preconnect: fetch.preconnect }),
+    fetch: fetchForYouTube,
   }).catch(error => { client = undefined; throw error; });
   return client;
 }
