@@ -865,6 +865,7 @@ export function Studio() {
 					onSave={player.saveOfficialPosition} onClose={player.closeOfficial} />
 			) : player.current && track && (
 				<AudioDeck
+					key={player.deckAttempt}
 					itemKey={player.current.key}
 					onMix={setLastMix}
 					onMixEnd={player.endMix}

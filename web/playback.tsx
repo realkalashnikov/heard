@@ -781,6 +781,7 @@ export function useQueue() {
 		() => readSession()?.queue ?? [],
 	);
 	const [key, setKey] = useState(() => readSession()?.key ?? "");
+	const [deckAttempt, setDeckAttempt] = useState(0);
 	const [official, setOfficial] = useState<{ key: string; position: number; playing: boolean } | null>(() => {
 		const saved = readSession();
 		return !isTauri() && saved?.official ? { key: saved.key, position: saved.position, playing: saved.playing } : null;
@@ -948,9 +949,14 @@ export function useQueue() {
 	function toggle() {
 		if (!current && queue[0]) select(queue[0].key);
 		else if (state.status === "playing" || state.status === "loading") controls.current?.pause();
-		else if (official?.key === key) controls.current?.resume();
-		else if (state.status === "error" && current) append(current.track, true);
-		else controls.current?.resume();
+		else if (state.status === "error" && current && official?.key !== key) {
+			// Replace the failed audio element, not the occurrence already in the queue.
+			const position = controls.current?.position() ?? state.position;
+			pendingRestore = { key, position, playing: true };
+			writeSession(pendingRestore);
+			setState({ status: "loading", duration: state.duration, position });
+			setDeckAttempt(attempt => attempt + 1);
+		} else controls.current?.resume();
 	}
 
 	function remove(id: string) {
@@ -1008,6 +1014,7 @@ export function useQueue() {
 
 	return {
 		queue,
+		deckAttempt,
 		official: official?.key === key ? official : null,
 		openOfficial,
 		closeOfficial,
