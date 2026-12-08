@@ -10,6 +10,7 @@ import { MixBadge } from "./mix-visual";
 import { Art } from "./music";
 import type { ActiveMix } from "./playback";
 import type { Page } from "./routes";
+import { SeekSlider } from "./seek-slider";
 import { TransportGlyph } from "./transport-glyph";
 
 type PlayerBarProps = {
@@ -114,20 +115,7 @@ export function PlayerBar({
 				</div>
 				<div className="timeline bar-progress">
 					<span>{clock(position)}</span>
-					<input
-						type="range"
-						aria-label="Posição da faixa"
-						style={
-							{
-								"--played": `${Math.min(100, (position * 100) / (duration || 1))}%`,
-							} as CSSProperties
-						}
-						min="0"
-						max={duration || 1}
-						step="any"
-						value={Math.min(position, duration || 1)}
-						onChange={(e) => onSeek(Number(e.target.value))}
-					/>
+					<SeekSlider key={track.id} position={position} duration={duration} onSeek={onSeek} />
 					<span>{clock(duration)}</span>
 				</div>
 			</div>

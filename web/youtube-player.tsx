@@ -86,6 +86,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		let status: TransportEvent["status"] = "loading";
 		let savedAt = Date.now();
 		let hasPlayed = false;
+		let replacing = false;
 		let pendingSeek = position > 0 ? position : undefined;
 		let waitingSince = 0;
 		function currentTime() {
@@ -134,19 +135,28 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			active = false;
 			setRetry(n => n + 1);
 		}
+		function loadAtPosition(target: YT.Player) {
+			// Loading the same ID can first report PAUSED for the outgoing stream.
+			replacing = true;
+			hasPlayed = false;
+			pendingSeek = position;
+			waitingSince = Date.now();
+			emit("loading");
+			target.loadVideoById({ videoId: track.id, startSeconds: position });
+		}
 		function play() {
 			wantsPlay = true;
 			emit("loading");
 			if (!ready || !player) return;
 			waitingSince = Date.now();
 			// A click can arrive before the asynchronous cue from onReady has finished.
-			if (!hasPlayed && position > 0) player.loadVideoById({ videoId: track.id, startSeconds: position });
+			if (!hasPlayed && position > 0) loadAtPosition(player);
 			else player.playVideo();
 		}
 		const timeout = window.setTimeout(() => fail("O YouTube demorou a abrir o player."), 20000);
 		controls.current = {
 			position: currentTime,
-			pause: () => { wantsPlay = false; waitingSince = 0; if (ready) player?.pauseVideo(); emit("paused"); save(); },
+			pause: () => { wantsPlay = false; replacing = false; waitingSince = 0; if (ready) player?.pauseVideo(); emit("paused"); save(); },
 			resume: () => { if (failed) retryManually(); else play(); },
 			seek: (time) => {
 				if (!Number.isFinite(time)) return;
@@ -154,8 +164,16 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 				recovered.current = false;
 				waitingSince = wantsPlay ? Date.now() : 0;
 				if (ready && player) {
-					if (!hasPlayed && !wantsPlay) player.cueVideoById({ videoId: track.id, startSeconds: position });
-					else player.seekTo(position, true);
+					// Seeking past the loaded portion can fail with HTML5 error 5. Ask
+					// the official player to load the recording at the requested point.
+					const loadedThrough = player.getVideoLoadedFraction() * player.getDuration();
+					if (!hasPlayed || position > loadedThrough) {
+						if (wantsPlay) loadAtPosition(player);
+						else {
+							hasPlayed = false;
+							player.cueVideoById({ videoId: track.id, startSeconds: position });
+						}
+					} else player.seekTo(position, true);
 				}
 				emit(status);
 				save();
@@ -170,7 +188,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			player = new Player(element, {
 				host: "https://www.youtube-nocookie.com",
 				width: "100%", height: "100%", videoId: track.id,
-				playerVars: { playsinline: 1, controls: 1, origin: location.origin, start: Math.floor(position) },
+				playerVars: { playsinline: 1, controls: 1, origin: location.origin },
 				events: {
 					onReady: ({ target }) => {
 						if (!active || failed) return;
@@ -179,8 +197,8 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 						target.setVolume(latest.current.volume);
 						if (wantsPlay) {
 							waitingSince = Date.now();
-							if (position > 0 && !recovered.current) target.loadVideoById({ videoId: track.id, startSeconds: position });
-							else target.playVideo(); // The new embed already has the recovery point in playerVars.start.
+							if (position > 0) loadAtPosition(target);
+							else target.playVideo();
 						} else {
 							// seekTo on a new iframe starts playback. Cue a paused session until the user resumes.
 							if (position > 0) target.cueVideoById({ videoId: track.id, startSeconds: position });
@@ -190,9 +208,12 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 					onStateChange: ({ data }) => {
 						if (!active || !ready || failed) return;
 						switch (data) {
+							case YT.PlayerState.UNSTARTED:
+								replacing = false; break;
 							case YT.PlayerState.PLAYING:
-								hasPlayed = true; wantsPlay = true; setMessage(""); emit("playing"); save(); break;
+								replacing = false; hasPlayed = true; wantsPlay = true; setMessage(""); emit("playing"); save(); break;
 							case YT.PlayerState.PAUSED:
+								if (replacing && wantsPlay) break;
 								wantsPlay = false; waitingSince = 0; setMessage(""); emit("paused"); save(); break;
 							case YT.PlayerState.BUFFERING:
 								if (wantsPlay) { waitingSince ||= Date.now(); emit("loading"); }
@@ -247,7 +268,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 			<button className="icon" type="button" onClick={onClose} aria-label="Fechar player do YouTube"><X /></button>
 		</header>
 		<div ref={host} className="official-video" />
-		<output>{message || "O áudio direto não está disponível. Você pode usar os controles do Heard ou do YouTube. Automix e redução vocal dependem do áudio direto."}</output>
+		<output>{message || "Use a régua e os controles do Heard ou do YouTube. Automix e redução vocal dependem do áudio direto."}</output>
 		<footer>
 			{message && <button type="button" className="pill" onClick={retryManually}>Tentar novamente</button>}
 			<a href={`https://music.youtube.com/watch?v=${track.id}`} target="_blank" rel="noreferrer">Abrir no YouTube Music</a>

@@ -60,7 +60,8 @@ def main():
         start = wait_for_audio(frame, {'seconds': 2, 'decoded': 0}, 30)
         box = slider.bounding_box()
         slider.click(position={'x': round(box['width'] * .49), 'y': round(box['height'] / 2)})
-        seek = wait_for_audio(frame, {'seconds': 91, 'decoded': start['decoded']}, 105)
+        # loadVideoById may start a fresh decoder; its counter is local to this load.
+        seek = wait_for_audio(frame, {'seconds': 91, 'decoded': 0}, 105)
         playing = wait_for_audio(frame, {'seconds': seek['seconds'] + 2, 'decoded': seek['decoded']}, 115)
         expect(bar.get_by_role('button', name='Pausar')).to_have_attribute('aria-busy', 'false')
         print('Início / busca / avanço no trecho:', start, seek, playing, flush=True)
@@ -81,7 +82,9 @@ def main():
             print('Retomando a ocorrência pausada em', paused, flush=True)
         resume.click()
         try:
-            restored = wait_for_audio(frame, {'seconds': paused + 1, 'decoded': 0}, paused + 12)
+            resume_start = wait_for_audio(frame, {'seconds': paused - 1, 'decoded': 0}, paused + 8)
+            restored = wait_for_audio(frame, {'seconds': max(paused, resume_start['seconds']) + 1,
+                                      'decoded': resume_start['decoded']}, paused + 14)
         except AssertionError:
             print('Retomada:', panel.inner_text(), bar.inner_text(), slider.input_value(),
                   frame.locator('body').inner_text()[:300], flush=True)

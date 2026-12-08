@@ -20,6 +20,7 @@ import { Lyrics } from "./lyrics";
 import { MixArtwork, MixBadge } from "./mix-visual";
 import type { ActiveMix, QueueItem } from "./playback";
 import type { MainPage } from "./routes";
+import { SeekSlider } from "./seek-slider";
 import { StageChrome } from "./stage-chrome";
 import type { Transition } from "./transition";
 import { TransportGlyph } from "./transport-glyph";
@@ -184,21 +185,7 @@ export function NowPlaying({
 							<output className="now-mix-tag">
 								{official ? "YouTube" : mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
 							</output>
-							<input
-								type="range"
-								aria-label="Posição da faixa"
-								style={
-									{
-										"--played": `${Math.min(100, (position * 100) / (duration || 1))}%`,
-									} as CSSProperties
-								}
-								min="0"
-								max={duration || 1}
-								step="any"
-								value={Math.min(position, duration || 1)}
-								disabled={!track}
-								onChange={(e) => onSeek(Number(e.target.value))}
-							/>
+							<SeekSlider key={current?.key} position={position} duration={duration} onSeek={onSeek} disabled={!track} />
 							<span>−{clock(Math.max(0, duration - position))}</span>
 						</div>
 
