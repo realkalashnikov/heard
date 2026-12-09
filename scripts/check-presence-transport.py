@@ -29,6 +29,7 @@ def check(page, dist):
         output.writeframes(bytes(120 * 16000))
     audio = wav.getvalue()
     unavailable = True
+    answer_beats = True
     actions, sockets, hellos, publications = [], [], [], []
 
     def http(route):
@@ -66,7 +67,10 @@ def check(page, dist):
             msg = json.loads(raw)
             if msg['type'] == 'hello':
                 hellos.append(msg['session'])
+                ws.send(json.dumps({'state': 'connecting', 'heartbeatAck': True}))
                 ws.send(json.dumps({'state': 'ready', 'user': {'display_name': 'Conta de teste'}}))
+            elif msg['type'] == 'beat' and answer_beats:
+                ws.send(json.dumps({'state': 'alive'}))
             elif msg['type'] == 'activity':
                 activity = msg['activity']
                 publications.append(activity)
@@ -83,6 +87,7 @@ def check(page, dist):
     def latest(title):
         return bool(publications and (publications[-1] or {}).get('title') == title)
 
+    page.clock.install()
     page.route('**/*', http)
     page.route_web_socket('**/api/discord', socket)
     page.goto('https://heard.test/integracoes/discord')
@@ -113,6 +118,14 @@ def check(page, dist):
     navigate('Last.fm')
     bar.get_by_role('button', name='Pausar', exact=True).click()
     until(lambda: latest('Explorando o Last.fm'), 'Atividade de Last.fm após pausa')
+    # A suspended tab can return with an OPEN socket whose peer is no longer reachable.
+    answer_beats = False
+    count = len(publications)
+    page.clock.fast_forward(110_000)
+    until(lambda: len(hellos) == 3 and len(publications) > count and latest('Explorando o Last.fm'),
+          'Reconexão de uma conexão silenciosa, sem evento close')
+    answer_beats = True
+    assert hellos == [session]*3 and not actions
     navigate('Discord')
     page.get_by_role('switch', name='Explorando o Last.fm').uncheck()
     navigate('Buscar')
@@ -128,7 +141,7 @@ def check(page, dist):
     page.get_by_role('button', name='Desconectar', exact=True).click()
     expect(page.get_by_role('button', name='Conectar Discord', exact=True)).to_be_visible()
     assert actions == ['disconnect'] and page.evaluate("localStorage.getItem('heard:discord-web-session')") is None
-    print('Fixture offline: mesma ocorrência e fila no retry, posição, troca de faixa, Last.fm, reconexão e desconexão passaram.')
+    print('Fixture offline: mesma ocorrência, posição, troca de faixa, Last.fm, reconexão após close e conexão silenciosa, e desconexão passaram.')
 
 
 if __name__ == '__main__':

@@ -80,7 +80,7 @@ function serve(socket: WebSocket, origin: string) {
 		if (closed) { await owned.release(); return; }
 		lease = owned;
 		worker = startWorker(fromSdk, () => end(1011, "O cliente Discord foi encerrado"));
-		notify("connecting");
+		notify("connecting", { heartbeatAck: true });
 		schedule(true);
 	}
 	const clock = setInterval(() => {
@@ -100,6 +100,7 @@ function serve(socket: WebSocket, origin: string) {
 				void authenticate(message.session).catch(fail);
 			} else if (lease && message.type === "beat") {
 				lastSeen = Date.now();
+				notify("alive");
 			} else if (lease && message.type === "activity" && Number.isSafeInteger(message.id) && message.id > activityId &&
 				(message.activity === null || message.activity && typeof message.activity === "object")) {
 				activeLine = activityLine(message.activity as Activity | null, message.id);

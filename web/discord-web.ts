@@ -28,6 +28,7 @@ function connectSocket(session: string, current: () => Activity | null, report: 
 	let stopped = false, ready = false, id = 0, delay = 1000;
 	let user: DiscordUser | null = null;
 	let reconnect: number | undefined, beat: number | undefined;
+	let lastReplyAt: number | undefined;
 	let lastError = "";
 	function publish() {
 		if (!ready || socket?.readyState !== WebSocket.OPEN) return;
@@ -42,11 +43,14 @@ function connectSocket(session: string, current: () => Activity | null, report: 
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 		const ws = new WebSocket(url);
 		socket = ws;
+		lastReplyAt = undefined;
 		report({ connected: false, message: "Conectando ao Discord…" });
-		ws.onopen = () => { ws.send(JSON.stringify({ type: "hello", session })); };
+		ws.onopen = () => { if (ws === socket) ws.send(JSON.stringify({ type: "hello", session })); };
 		ws.onmessage = ({ data }) => {
 			if (ws !== socket) return;
 			const message = JSON.parse(data);
+			// Older deployments do not acknowledge beats; keep their close-based reconnect behavior.
+			if (message.heartbeatAck === true || lastReplyAt !== undefined) lastReplyAt = Date.now();
 			switch (message.state) {
 				case "connecting":
 					ready = false;
@@ -93,7 +97,15 @@ function connectSocket(session: string, current: () => Activity | null, report: 
 		previous?.close(1000);
 	}
 	open();
-	beat = window.setInterval(() => { if (socket?.readyState === WebSocket.OPEN) socket.send('{"type":"beat"}'); }, 20000);
+	beat = window.setInterval(() => {
+		if (socket?.readyState !== WebSocket.OPEN) return;
+		if (lastReplyAt !== undefined && Date.now() - lastReplyAt > 100_000) {
+			hide();
+			open();
+			return;
+		}
+		socket.send('{"type":"beat"}');
+	}, 20000);
 	window.addEventListener("pagehide", hide);
 	window.addEventListener("pageshow", open);
 	window.addEventListener("online", open);

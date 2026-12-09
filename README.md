@@ -20,7 +20,7 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 [Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
 
-**[Ouvir Que Tal no GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal)**: clique em **Tocar Que Tal, Marina Sena, Fleezus**. Arraste a régua e solte no trecho que quer ouvir; pause e recarregue para continuar do ponto salvo. O player oficial pode mostrar um anúncio antes de retomar. Se demorar, o Heard oferece **Tentar novamente** e deixa o YouTube continuar. [Captura em 1:35](docs/que-tal-pages.png) · [tela estreita](docs/que-tal-web.png).
+**[Ouvir Que Tal no GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal)**: clique em **Tocar Que Tal, Marina Sena, Fleezus**. Solte a régua no trecho que quer ouvir. No teste publicado, a faixa [pausada em 1:38](docs/que-tal-pages-retomada.webp) retomou desse ponto após recarregar e clicar em **Reproduzir**. O player oficial pode mostrar um anúncio ou falhar ao carregar o trecho; nesse caso, o Heard conserva a posição e oferece **Tentar novamente**. [Ver em tela estreita](docs/que-tal-web.png).
 
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
@@ -59,7 +59,7 @@ bun run build
 
 ## Aplicativos nativos
 
-No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp), **Que Tal** tocou pela busca, avançou pela régua e retomou do ponto salvo após pausa e recarga. No Android sem Discord instalado, **Conectar Discord** abriu o Chrome. O Heard também abriu no [Linux](docs/inicio-linux-sdk.webp), no [macOS](docs/inicio-macos-sdk.webp) e no [simulador iOS](docs/inicio-ios-sdk.webp), com e sem o SDK. O [estado da entrega](docs/estado.md) registra as medições e falhas observadas. A [beta.2 disponível para download](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) é anterior a essas mudanças.
+No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp), **Que Tal** tocou pela busca, avançou pela régua e retomou do ponto salvo após pausa e recarga. No Android sem Discord instalado, **Conectar Discord** abriu o Chrome. No [teste Linux](docs/que-tal-linux-interrompida.webp), a busca encontrou a faixa, mas o áudio direto ficou indisponível. O Heard também abriu no [macOS](docs/inicio-macos-sdk.webp) e no [simulador iOS](docs/inicio-ios-sdk.webp), com e sem o SDK. O [estado da entrega](docs/estado.md) registra as medições por plataforma. A [beta.2 disponível para download](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) é anterior a essas mudanças.
 
 Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que contém `include/discordpp.h` do SDK oficial. Deixe a variável vazia para compilar só o player e as demais integrações. Use `bun run native` para que o instalador inclua a biblioteca da plataforma:
 

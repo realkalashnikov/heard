@@ -10,7 +10,7 @@
 
 O servidor TypeScript da Vercel troca o código PKCE (`S256`, escopos `openid sdk.social_layer_presence`) e cifra os tokens no Neon. A aba guarda um identificador de sessão do Heard. Um processo Linux do SDK oficial recebe apenas o access token e mantém a conexão de presença. A aba envia um sinal a cada 20 s; o servidor encerra o processo se não receber sinal por 100 s. Ao fechar a aba ou clicar em **Desconectar**, o servidor encerra a conexão do SDK. **Desconectar** também apaga a sessão web no servidor.
 
-Cada conexão da função pode durar até 300 s. A aba tenta reconectar e o servidor renova o token usando a autorização salva. Uma sessão revogada, expirada ou removida exige conectar de novo. Se duas abas usarem a mesma sessão, só uma assume a conexão por vez. O Pages e a Vercel são origens diferentes: use o mesmo site para conectar, tocar e testar a retomada.
+Cada conexão da função pode durar até 300 s. O servidor confirma os sinais da aba. Se a conexão fechar ou ficar mais de 100 s sem responder, a aba reconecta e reenvia a atividade atual com a sessão salva. O servidor renova o token quando necessário. Uma sessão revogada, expirada ou removida exige conectar de novo. Se duas abas usarem a mesma sessão, só uma assume a conexão por vez. O Pages e a Vercel são origens diferentes: use o mesmo site para conectar, tocar e testar a retomada.
 
 O pedido inicial de autorização vale por 10 minutos. Se demorar mais, o retorno leva de volta à integração, com a opção **Conectar Discord** para começar de novo na mesma aba. O código expirado é descartado.
 
