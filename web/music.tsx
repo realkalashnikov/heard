@@ -54,6 +54,11 @@ export async function fetchCatalog(params: string, options?: Pick<RequestInit, "
 	return { entries: Array.isArray(payload.entries) ? payload.entries : sections?.flatMap((section) => section.entries ?? []) ?? [], sections, collection: payload.collection };
 }
 
+/** For publisher-supplied masters even the installed app uses the Heard HTTPS endpoint. */
+export function licensedStreamUrl(id: string, spatial = false) {
+	return `${backend}/api/stream?id=${encodeURIComponent(id)}${spatial ? '&edition=atmos' : ''}`;
+}
+
 export function useCatalog(params: string | null, debounceMs = 0) {
 	const [data, setData] = useState<CatalogData & {
 		query: string | null;

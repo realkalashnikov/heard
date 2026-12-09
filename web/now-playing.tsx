@@ -15,6 +15,7 @@ import { type ComponentProps, type CSSProperties, useRef } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import type { LyricPrefs } from "../packages/core/src/lyrics";
 import { type ArtworkTheme, StageBackdrop } from "./artwork";
+import type { SpatialOutput } from './atmos';
 import { openExternalUrl } from "./external";
 import { Lyrics } from "./lyrics";
 import { MixArtwork, MixBadge } from "./mix-visual";
@@ -42,6 +43,10 @@ type NowPlayingProps = {
 	hasLastfm: boolean;
 	hasJamRoom: boolean;
 	official: boolean;
+	atmos?: SpatialOutput;
+	linkedFile: boolean;
+	onChooseFile: () => void;
+	onUnlinkFile: () => void;
 	transition: Transition;
 	mix: ActiveMix | null;
 	position: number;
@@ -85,6 +90,10 @@ export function NowPlaying({
 	hasLastfm,
 	hasJamRoom,
 	official,
+	atmos,
+	linkedFile,
+	onChooseFile,
+	onUnlinkFile,
 	transition,
 	mix,
 	position,
@@ -112,8 +121,10 @@ export function NowPlaying({
 }: NowPlayingProps) {
 	const track = current?.track;
 	const RepeatIcon = repeat === "one" ? RepeatOnce : Repeat;
-	const vocalsReduced = !official && vocalLevel < 1;
+	const vocalsReduced = !official && !atmos && vocalLevel < 1;
 	const vocalButton = useRef<HTMLButtonElement>(null);
+	const outputDescription = atmos === 'supported' ? 'O dispositivo informa suporte à renderização espacial.'
+		: atmos === 'unsupported' ? 'A saída atual não oferece renderização espacial.' : 'Este navegador não confirma a saída espacial.';
 
 	return (
 		<section
@@ -150,6 +161,8 @@ export function NowPlaying({
 										<DotsThree weight="bold" />
 									</summary>
 									<div className="now-menu-list">
+										{track.source === 'youtube' && <button type="button" onClick={onChooseFile}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>}
+										{linkedFile && <button type="button" onClick={onUnlinkFile}>Voltar ao streaming</button>}
 										<button type="button" onClick={() => onAddToQueue(track)}>
 											Adicionar à fila
 										</button>
@@ -183,7 +196,7 @@ export function NowPlaying({
 						<div className="timeline now-timeline">
 							<span>{clock(position)}</span>
 							<output className="now-mix-tag">
-								{official ? "YouTube" : mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
+								{atmos ? <span title={`E-AC-3 JOC. ${outputDescription}`}>Mixagem Dolby Atmos</span> : official ? "YouTube" : mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
 							</output>
 							<SeekSlider key={current?.key} position={position} duration={duration} onSeek={onSeek} disabled={!track} />
 							<span>−{clock(Math.max(0, duration - position))}</span>
@@ -315,8 +328,8 @@ export function NowPlaying({
 				<div className="now-footer-end">
 					<div className="now-vocals">
 						<button ref={vocalButton} type="button" className={`now-dock-btn ${vocalsReduced ? "is-active" : ""}`}
-							aria-label="Redução vocal" aria-pressed={vocalsReduced} disabled={!track || official}
-							title={official ? "Disponível com áudio direto" : vocalsReduced ? "Restaurar vocais" : "Reduzir vocais"}
+							aria-label="Redução vocal" aria-pressed={vocalsReduced} disabled={!track || official || Boolean(atmos)}
+							title={atmos ? "A mixagem Atmos é reproduzida sem efeitos do Heard" : official ? "Disponível com áudio direto" : vocalsReduced ? "Restaurar vocais" : "Reduzir vocais"}
 							onClick={() => onSetVocalLevel(vocalsReduced ? 1 : 0.18)}>
 							<TransportGlyph name="sing" />
 						</button>

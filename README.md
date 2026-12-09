@@ -20,7 +20,7 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 [Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
 
-**[Ouvir Que Tal no GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal)**: clique em **Tocar Que Tal, Marina Sena, Fleezus**. Solte a régua no trecho que quer ouvir. No teste publicado, a faixa [pausada em 1:38](docs/que-tal-pages-retomada.webp) retomou desse ponto após recarregar e clicar em **Reproduzir**. O player oficial pode mostrar um anúncio ou falhar ao carregar o trecho; nesse caso, o Heard conserva a posição e oferece **Tentar novamente**. [Ver em tela estreita](docs/que-tal-web.png).
+**[Buscar Que Tal no GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal)**: clique em **Tocar Que Tal, Marina Sena, Fleezus**. O Heard tenta áudio e conserva a ocorrência e o ponto da régua em caso de falha. Se você tiver a gravação completa, **Usar meu arquivo desta faixa** vincula o resultado da busca ao arquivo neste dispositivo. [Reprodução e retomada no navegador local](docs/que-tal-audio-local.webp). O streaming público desta gravação ainda encontra uma exigência de sessão na Vercel.
 
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
@@ -29,7 +29,8 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 ## Destaques
 
 - **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.
-- **Player oficial na web**: experimente [Que Tal, de Marina Sena e Fleezus](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal). Quando o YouTube exige uma sessão do servidor, o Heard abre o player do YouTube na própria página para a mesma gravação. Ele tem seus próprios anúncios e restrições de incorporação. Pausa, posição e fila continuam no Heard; Automix, SponsorBlock e redução vocal dependem do áudio direto.
+- **Escolha da fonte**: a busca usa o player de áudio. Só **Abrir vídeo do YouTube** abre a incorporação. Em **Tocando agora → Mais opções da faixa**, você pode trocar o arquivo vinculado ou voltar ao streaming. O arquivo não sai do dispositivo.
+- **Dolby Atmos**: o player reconhece MP4/M4A com E-AC-3 JOC e entrega a mixagem original ao sistema sem redução vocal nem efeitos estéreo. [Exemplo reproduzido no Heard](docs/amostra-joc-heard.webp). **Mixagem Dolby Atmos** identifica o arquivo; a saída depende do dispositivo. [Fontes avaliadas e configuração para distribuidoras](docs/fontes-de-audio.md).
 - **Letras e Karaokê**: o palco de **Letras** dá espaço aos versos; letras sem sincronia ficam brancas e rolam manualmente. **Tocando agora** mantém a capa, os controles e letras opcionais. A redução vocal Mid-Side permanece entre faixas e recargas neste navegador ou app até você restaurar os vocais.
 - **Navegação e retomada**: cada tela tem um endereço próprio. O áudio segue ao navegar; recarregar mantém a faixa, sua ocorrência na fila, a posição e a intenção de tocar. Se o navegador pedir um gesto, use **Continuar de 1:23** (com o ponto salvo da sua faixa).
 - **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Durante a sobreposição, aparece **Mixando** e a próxima capa se expande a partir da anterior em **Tocando agora**. Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.

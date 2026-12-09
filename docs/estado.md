@@ -1,5 +1,11 @@
 # Estado da entrega · 09/12/2026
 
+**Player de áudio (sem vídeo automático).** Na busca real em Edge/Vite, **Que Tal** decodificou até 21.554 bytes a 1,080 s, passou de 83.453 a 101.133 bytes entre 93,240 e 94,331 s após a régua e, pausada em 94,691 s, retomou a mesma ocorrência até 95,963 s. Os três trechos tiveram sinal RMS de 0,153 / 0,271 / 0,235; o teste não salva áudio. [Captura local](que-tal-audio-local.webp). A Vercel ainda respondeu `503 upstream-session-required` para o streaming de **Que Tal**. Nenhuma fonte integral alternativa está configurada para servir publicamente essa gravação. [Fontes confrontadas por faixa](fontes-de-audio.md).
+
+**Atmos.** O exemplo oficial E-AC-3 JOC da Apple, importado pelo fluxo de Biblioteca, foi reproduzido no Edge (49.152 bytes a 10,154 s; outra execução avançou de 27.648 para 172.032 bytes). A redução vocal ficou desabilitada e o elemento não entrou no grafo Web Audio. [Captura da amostra](amostra-joc-heard.webp). O Edge informou capacidade para EC-3, mas ignorou `spatialRendering`; a saída espacial ficou **indeterminada**.
+
+### Histórico do player de vídeo e plataformas
+
 **Pages · [deploy `0739e10`](https://github.com/realkalashnikov/heard/actions/runs/48157717510):** no navegador, a busca tocou **Que Tal — Marina Sena, Fleezus** (`c-sSVY8axz8`, 190,021 s). Antes da régua, a gravação passou de 4.164 bytes no início para 800.604 bytes aos 47,871 s. Depois da régua, no mesmo elemento e na mesma carga, avançou de 1.603.328 bytes aos 96,574 s para 1.619.409 aos 97,580 s. A [pausa em 98,633 s](que-tal-pages-retomada.webp) e a chave da ocorrência sobreviveram à recarga. Ao clicar em **Reproduzir**, o novo decodificador passou de 6.656 bytes aos 98,648 s para 24.633 aos 99,727 s.
 
 No Edge com perfil de teste, o mesmo deploy também teve falhas: 38.722 bytes aos 2,094 s, seguidos de erro `5` após o salto e após a recuperação. Na origem do Pages, um controle independente com `loadVideoById` em `www.youtube.com` tocou o começo e falhou no salto; `start=93` e `cueVideoById` em `www.youtube-nocookie.com` também não confirmaram áudio no destino. A inspeção do decodificador identificou Opus no começo da faixa, mas não determinou a causa das interrupções. Trocar o domínio da incorporação não resolveu o problema nesse ambiente.

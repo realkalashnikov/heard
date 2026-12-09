@@ -11,6 +11,10 @@ export type Entry = {
   artistId?: string;
   albumId?: string;
   source: 'youtube' | 'local';
+  /** Container-verified E-AC-3 JOC in an imported recording. Not an output-device capability. */
+  audioFormat?: 'ec3-joc';
+  /** Full versions supplied by the publisher; the server verifies JOC before serving the spatial edition. */
+  licensedAudio?: 'stereo' | 'stereo+atmos';
   playlistId?: string;
 };
 

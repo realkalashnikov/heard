@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { streamNeedsSession } from "./stream-failure";
 
-test("only a confirmed server session challenge selects the official player", async () => {
+test("only a confirmed server session challenge identifies the reason for the audio error", async () => {
 	const signal = new AbortController().signal;
 	const url = "https://heard.test/api/stream?id=c-sSVY8axz8&codec=aac";
 	for (const [status, reason, expected] of [

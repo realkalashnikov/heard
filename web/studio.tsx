@@ -23,12 +23,14 @@ import {
 	importFile,
 	type ImportedPlaylist,
 	importedPlaylists,
+	linkedFileId,
 	localLibrary,
 	type PlayRecord,
 	readPreference,
 	readRecentPlays,
 	recordListen,
 	remember,
+	unlinkFile,
 	writePlaylist,
 } from "./library";
 import { EmptyState, LibraryView, PageHeading } from "./browse";
@@ -145,6 +147,11 @@ export function Studio() {
 	const search = useRef<HTMLInputElement>(null);
 
 	const player = useQueue();
+	const currentPlayer = useRef(player);
+	currentPlayer.current = player;
+	const bindingInput = useRef<HTMLInputElement>(null);
+	const bindingTarget = useRef<typeof player.current | undefined>(undefined);
+	const bindingBusy = useRef(false);
 	const [lastMix, setLastMix] = useState<HeardMix | null>(null);
 	const [mixInfo, setMixInfo] = useState(() => automixStats());
 	function rateMix(rating: 0 | 1) {
@@ -166,6 +173,8 @@ export function Studio() {
 		readPreference("transition", "automix"),
 	);
 	const track = player.current?.track;
+	const linkedFile = track?.source === 'youtube' && Boolean(linkedFileId(track.id));
+	const atmos = player.state.audioFormat === 'ec3-joc' ? player.state.spatialOutput ?? 'unknown' : undefined;
 	const localById = useMemo(() => new Map(locals.map((entry) => [entry.id, entry])), [locals]);
 	const currentTrack = track && (localById.get(track.id) ?? track);
 	const upcoming = player.next;
@@ -185,7 +194,7 @@ export function Studio() {
 	const lastfm = useLastfm(player.current?.key, track, player.state);
 	const discord = useDiscord(player.current?.key, track, player.state, {
 		page: page === "playlist" ? "library" : page === "playing" && nowLyrics ? "lyrics" : page,
-		karaokeActive: !player.official && vocalLevel < 0.85,
+		karaokeActive: !player.official && !atmos && vocalLevel < 0.85,
 		lastfmUser: lastfm.account?.user,
 		queueCount: player.queue.length,
 		detailTitle: detail?.title,
@@ -524,6 +533,36 @@ export function Studio() {
 		}
 	}
 
+	function chooseRecording() {
+		if (bindingBusy.current || !player.current) return;
+		bindingTarget.current = player.current;
+		bindingInput.current?.click();
+	}
+
+	async function bindRecording(file?: File) {
+		const target = bindingTarget.current;
+		bindingTarget.current = undefined;
+		if (!target || !file || bindingBusy.current) return;
+		bindingBusy.current = true;
+		try {
+			const entry = await importFile(file, target.track);
+			setLocals(prior => [entry, ...prior]);
+			const active = currentPlayer.current;
+			if (active.current?.key === target.key) active.retryAudio(active.state.status !== 'paused');
+			setNotice(`Arquivo vinculado a ${target.track.title} neste dispositivo.`);
+		} catch (error) {
+			setNotice(error instanceof Error ? error.message : 'Não foi possível vincular o arquivo.');
+		} finally { bindingBusy.current = false; }
+	}
+
+	function returnToStream() {
+		if (!track || bindingBusy.current) return;
+		try {
+			unlinkFile(track.id);
+			player.retryAudio(player.state.status !== 'paused');
+		} catch { setNotice('Não foi possível remover o vínculo neste dispositivo.'); }
+	}
+
 	function toggleSponsorCategory(category: SponsorCategory) {
 		setSponsorCategories((prior) => {
 			const exists = prior.includes(category);
@@ -793,6 +832,7 @@ export function Studio() {
 							hasLastfm={Boolean(lastfm.account)}
 							hasJamRoom={Boolean(jam.room)}
 							official={Boolean(player.official)}
+							atmos={atmos} linkedFile={linkedFile} onChooseFile={chooseRecording} onUnlinkFile={returnToStream}
 							transition={transition}
 							mix={player.mix}
 							position={player.state.position}
@@ -850,7 +890,7 @@ export function Studio() {
 				ref={fileInput}
 				type="file"
 				hidden
-				accept="audio/*,.flac,.m4a,.opus"
+				accept="audio/*,.flac,.m4a,.mp4,.opus"
 				multiple
 				onChange={(e) => {
 					const files = Array.from(e.target.files ?? []);
@@ -858,6 +898,8 @@ export function Studio() {
 					if (files.length) void ingest(files);
 				}}
 			/>
+			<input ref={bindingInput} type="file" hidden aria-label="Arquivo desta gravação" accept="audio/*,.flac,.m4a,.mp4,.opus"
+				onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void bindRecording(file); }} />
 
 			{player.official && track ? (
 				<YouTubePlayer key={player.official.key} track={track} start={player.official}
@@ -872,7 +914,6 @@ export function Studio() {
 					next={player.next}
 					transition={transition}
 					onAdvance={player.advance}
-					onSessionRequired={player.openOfficial}
 					track={track}
 					controls={player.controls}
 					onEvent={player.onEvent}
@@ -919,7 +960,9 @@ export function Studio() {
 					<output>{toastText}</output>
 					{!notice && activeError && track?.source === "youtube" && (
 						<>
-						{!isTauri() && <button type="button" className="pill accent" onClick={player.openOfficial}>Tocar aqui com YouTube</button>}
+						<button type="button" className="pill accent" onClick={chooseRecording}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>
+						{linkedFile && <button type="button" className="text-link" onClick={returnToStream}>Voltar ao streaming</button>}
+						{!isTauri() && <button type="button" className="text-link" onClick={player.openOfficial}>Abrir vídeo do YouTube</button>}
 						<a
 							href={`https://music.youtube.com/watch?v=${track.id}`}
 							target="_blank"

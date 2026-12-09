@@ -9,8 +9,9 @@ import {
 	parseSponsorSegments,
 } from "../packages/core/src/sponsorblock";
 import { analyzeEntry, type HeardMix, type MixStyle, planMix } from "./automix";
+import type { SpatialOutput } from './atmos';
 import { readPreference, remember } from "./library";
-import { directStreamFailure, streamNeedsSession } from "./stream-failure";
+import { directStreamFailure, streamNeedsSession, streamSessionFailure } from "./stream-failure";
 import {
 	bpmMatchRate,
 	bufferedSeconds,
@@ -36,7 +37,7 @@ type SavedSession = {
 	key: string;
 	position: number;
 	playing: boolean;
-	official?: boolean;
+	videoChoice?: "youtube";
 };
 
 type LiveDeckSlot = {
@@ -67,7 +68,8 @@ function readSession(): SavedSession | null {
 					? Math.max(0, parsed.position)
 					: 0,
 			playing: Boolean(parsed.playing),
-			official: parsed.official === true,
+			// Older sessions saved an automatic video fallback. Keep the occurrence and time, not that choice.
+			videoChoice: parsed.videoChoice === "youtube" ? "youtube" : undefined,
 		};
 	} catch {
 		return null;
@@ -81,7 +83,7 @@ function writeSession(patch: Partial<SavedSession>) {
 		if (patch.key !== undefined && patch.key !== previous.key) {
 			next.position = patch.position ?? 0;
 			next.playing = patch.playing ?? Boolean(patch.key);
-			next.official = patch.official === true;
+			next.videoChoice = patch.videoChoice;
 		}
 		const serialized = JSON.stringify({
 			...next,
@@ -123,6 +125,8 @@ export type TransportEvent = {
 	duration: number;
 	message?: string;
 	needsGesture?: boolean;
+	audioFormat?: 'ec3-joc';
+	spatialOutput?: SpatialOutput;
 };
 type Handoff = { event: TransportEvent; visual?: ActiveMix };
 export type RepeatMode = "off" | "all" | "one";
@@ -135,7 +139,6 @@ export type DeckProps = {
 	onMixEnd: (mix: ActiveMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
-	onSessionRequired: () => void;
 	onNotice?: (message: string) => void;
 	controls: React.RefObject<Transport | null>;
 	volume: number;
@@ -154,7 +157,6 @@ export function AudioDeck({
 	track,
 	controls,
 	onEvent,
-	onSessionRequired,
 	onNotice,
 	volume,
 	vocalLevel,
@@ -174,7 +176,6 @@ export function AudioDeck({
 	plan.current = { next, transition, onAdvance, onMix, onMixEnd };
 	const latest = useRef({
 		onEvent,
-		onSessionRequired,
 		onNotice,
 		volume,
 		vocalLevel,
@@ -183,7 +184,6 @@ export function AudioDeck({
 	});
 	latest.current = {
 		onEvent,
-		onSessionRequired,
 		onNotice,
 		volume,
 		vocalLevel,
@@ -346,6 +346,8 @@ export function AudioDeck({
 				duration: durationOf(),
 				message,
 				needsGesture,
+				audioFormat: deck.atmos ? 'ec3-joc' : undefined,
+				spatialOutput: deck.atmos ? deck.spatial : undefined,
 			});
 		}
 
@@ -493,6 +495,7 @@ export function AudioDeck({
 			if (pendingHandoff) return true;
 			if (!next || spare.current?.key !== next.key || advancing) return false;
 			const incomingDeck = spare.current.deck;
+			if (overlap > 0 && (deck.atmos || incomingDeck.atmos)) return false;
 			const incoming = incomingDeck.audio;
 			const gapless = overlap <= 0;
 			if (gapless) {
@@ -585,8 +588,12 @@ export function AudioDeck({
 			cancelHandoff();
 			finishFade(true);
 			needsGesture = false;
-			if (track.source !== "youtube") {
-				emit("error", "Arquivo ausente ou formato não suportado neste dispositivo.");
+			if (deck.source === 'file') {
+				emit("error", deck.atmos ? "Este dispositivo não conseguiu reproduzir o arquivo Dolby Atmos (E-AC-3 JOC)." : "Arquivo ausente ou formato não suportado neste dispositivo.");
+				return;
+			}
+			if (deck.source === 'licensed') {
+				emit('error', 'Não foi possível tocar a edição da distribuidora neste dispositivo.');
 				return;
 			}
 			if (isTauri() || !audio.src || !wantsPlayback) {
@@ -599,8 +606,7 @@ export function AudioDeck({
 			const timer = window.setTimeout(() => controller.abort(), 6000);
 			void streamNeedsSession(audio.src, controller.signal).then((needsSession) => {
 				if (!active || attempt !== playAttempt || !wantsPlayback) return;
-				if (needsSession) latest.current.onSessionRequired();
-				else emit("error", directStreamFailure);
+				emit("error", needsSession ? streamSessionFailure : directStreamFailure);
 			}).finally(() => {
 				clearTimeout(timer);
 				if (failureRequest === controller) failureRequest = undefined;
@@ -621,7 +627,7 @@ export function AudioDeck({
 
 		function loadSponsorSegments(enabled: boolean, categories: SponsorCategory[]) {
 			const eligible = enabled && categories.length && audio.readyState >= 1 && !audio.error
-				&& track.source === "youtube" && /^[\w-]{11}$/.test(track.id);
+				&& deck.source === 'stream' && track.source === "youtube" && /^[\w-]{11}$/.test(track.id);
 			const query = eligible ? new URLSearchParams({ videoID: track.id, categories: JSON.stringify(categories), actionTypes: '["skip"]' }).toString() : "";
 			if (sponsorQuery === query) return;
 			sponsorQuery = query;
@@ -646,7 +652,11 @@ export function AudioDeck({
 		loadSponsorSegments(latest.current.skipPromotions, latest.current.sponsorCategories);
 		const onVisibilityChange = () => {
 			if (document.visibilityState === "hidden") persistNow();
+			else deck.refreshOutput();
 		};
+		const onOutputChange = () => { if (deck.atmos && audio.paused && !audio.error && !wantsPlayback) emit('paused'); };
+		audio.addEventListener('heardoutputchange', onOutputChange);
+		navigator.mediaDevices?.addEventListener('devicechange', deck.refreshOutput);
 		window.addEventListener("pagehide", persistNow);
 		document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -666,7 +676,9 @@ export function AudioDeck({
 				saveTick = (saveTick + 1) % 40;
 				if (saveTick === 0) persistNow();
 				checkSkip();
-				const { next, transition } = plan.current;
+				const { next } = plan.current;
+				const nextDeck = spare.current?.key === next?.key ? spare.current?.deck : undefined;
+				const transition = deck.atmos || nextDeck?.atmos ? 'gapless' : plan.current.transition;
 				const remaining = audio.duration - audio.currentTime;
 				// Pre-warm current deck Web Audio graph early when transition or karaoke may use it
 				if (transition !== "gapless" && audio.currentTime >= 2) {
@@ -737,6 +749,8 @@ export function AudioDeck({
 			clearWait();
 			if (fadeRaf) cancelAnimationFrame(fadeRaf);
 			window.removeEventListener("pagehide", persistNow);
+			audio.removeEventListener('heardoutputchange', onOutputChange);
+			navigator.mediaDevices?.removeEventListener('devicechange', deck.refreshOutput);
 			document.removeEventListener("visibilitychange", onVisibilityChange);
 			clearInterval(timer);
 			sponsorRequest?.abort();
@@ -784,7 +798,7 @@ export function useQueue() {
 	const [deckAttempt, setDeckAttempt] = useState(0);
 	const [official, setOfficial] = useState<{ key: string; position: number; playing: boolean } | null>(() => {
 		const saved = readSession();
-		return !isTauri() && saved?.official ? { key: saved.key, position: saved.position, playing: saved.playing } : null;
+		return !isTauri() && saved?.videoChoice === "youtube" ? { key: saved.key, position: saved.position, playing: saved.playing } : null;
 	});
 	const [shuffle, setShuffle] = useState(() =>
 		readPreference("shuffle", false),
@@ -946,16 +960,23 @@ export function useQueue() {
 		}
 	}
 
+	function retryAudio(playing = true) {
+		if (!current) return;
+		const position = controls.current?.position() ?? state.position;
+		controls.current?.pause();
+		pendingRestore = { key, position, playing };
+		writeSession({ ...pendingRestore, videoChoice: undefined });
+		setOfficial(null);
+		setState({ status: playing ? 'loading' : 'paused', duration: state.duration, position });
+		setDeckAttempt(attempt => attempt + 1);
+	}
+
 	function toggle() {
 		if (!current && queue[0]) select(queue[0].key);
 		else if (state.status === "playing" || state.status === "loading") controls.current?.pause();
 		else if (state.status === "error" && current && official?.key !== key) {
 			// Replace the failed audio element, not the occurrence already in the queue.
-			const position = controls.current?.position() ?? state.position;
-			pendingRestore = { key, position, playing: true };
-			writeSession(pendingRestore);
-			setState({ status: "loading", duration: state.duration, position });
-			setDeckAttempt(attempt => attempt + 1);
+			retryAudio();
 		} else controls.current?.resume();
 	}
 
@@ -998,7 +1019,7 @@ export function useQueue() {
 		controls.current?.pause();
 		pendingRestore = null;
 		const start = { key, position, playing: true };
-		writeSession({ ...start, official: true });
+		writeSession({ ...start, videoChoice: "youtube" });
 		setState({ status: "loading", position, duration: state.duration });
 		setOfficial(start);
 	}
@@ -1007,7 +1028,7 @@ export function useQueue() {
 		const position = controls.current?.position() ?? state.position;
 		controls.current?.pause();
 		pendingRestore = { key, position, playing: false };
-		writeSession({ ...pendingRestore, official: false });
+		writeSession({ ...pendingRestore, videoChoice: undefined });
 		setState({ status: "paused", position, duration: state.duration });
 		setOfficial(null);
 	}
@@ -1017,8 +1038,9 @@ export function useQueue() {
 		deckAttempt,
 		official: official?.key === key ? official : null,
 		openOfficial,
+		retryAudio,
 		closeOfficial,
-		saveOfficialPosition: (position: number, playing: boolean) => writeSession({ key, position, playing, official: true }),
+		saveOfficialPosition: (position: number, playing: boolean) => writeSession({ key, position, playing, videoChoice: "youtube" }),
 		current,
 		next,
 		mix: mix?.toKey === key ? mix : null,

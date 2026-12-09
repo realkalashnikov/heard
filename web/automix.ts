@@ -9,8 +9,8 @@ import {
 	phraseMarks,
 	sampleEdge,
 } from "./automix-analysis";
-import { localFile, readPreference, remember } from "./library";
-import { streamUrl } from "./music";
+import { linkedFileId, localRecording, readPreference, remember } from "./library";
+import { licensedStreamUrl, streamUrl } from "./music";
 
 export const MODEL_VERSION = "automix-v3";
 const BINS = 16;
@@ -842,7 +842,8 @@ export function planMixLocal(
 }
 
 export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
-	const key = `${entry.source}:${entry.id}`;
+	const fileId = entry.source === 'local' ? entry.id : linkedFileId(entry.id);
+	const key = fileId ? `local:${fileId}` : `${entry.licensedAudio ? 'licensed' : entry.source}:${entry.id}`;
 	const cached = profiles.get(key);
 	if (cached) {
 		profiles.delete(key);
@@ -855,15 +856,17 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 
 	const job = (async (): Promise<TrackProfile | null> => {
 		let rawBuf: ArrayBuffer;
-		if (entry.source === "local") {
-			const file = await localFile(entry.id);
+		if (fileId) {
+			const recording = await localRecording(fileId);
+			if (!recording || recording.entry.audioFormat === 'ec3-joc') return null;
+			const file = recording.file;
 			if (file.size > 28 * 1024 * 1024) return null;
 			rawBuf = await file.arrayBuffer();
 		} else {
 			const controller = new AbortController();
 			const timer = window.setTimeout(() => controller.abort(), 12_000);
 			try {
-				const res = await fetch(streamUrl(entry.id, "opus"), {
+				const res = await fetch(entry.licensedAudio ? licensedStreamUrl(entry.id) : streamUrl(entry.id, "opus"), {
 					signal: controller.signal,
 				});
 				if (!res.ok) return null;

@@ -1,7 +1,8 @@
 import type { Entry } from "../packages/core/src/catalog";
 import type { MixStyle } from "./automix";
-import { localFile } from "./library";
-import { streamUrl } from "./music";
+import { isAtmosFile, spatialOutput, type SpatialOutput } from "./atmos";
+import { linkedFileId, localRecording } from "./library";
+import { licensedStreamUrl, streamUrl } from "./music";
 
 export type Transition = "gapless" | "crossfade" | "automix";
 
@@ -37,6 +38,10 @@ export type MixTweaks = {
 
 export type PreparedDeck = {
 	audio: HTMLAudioElement;
+	readonly source: "stream" | "licensed" | "file";
+	readonly atmos: boolean;
+	readonly spatial: SpatialOutput;
+	refreshOutput(): void;
 	warmFx(allowSuspended?: boolean): boolean;
 	sharedTime(): number | null;
 	isQuiet(): boolean;
@@ -267,16 +272,55 @@ export function prepare(track: Entry): PreparedDeck {
 	let currentVocal = 1;
 	let rateRaf = 0;
 
-	if (track.source === "youtube") {
+	const fileId = track.source === 'local' ? track.id : linkedFileId(track.id);
+	const licensed = !fileId && track.licensedAudio;
+	let resolvingMedia = Boolean(fileId || licensed === 'stereo+atmos');
+	let atmos = false;
+	let output: SpatialOutput = 'unknown';
+	let outputCheck = 0;
+	const controller = new AbortController();
+	async function refreshOutput() {
+		const version = ++outputCheck;
+		const result = await spatialOutput(navigator.mediaCapabilities);
+		if (!disposed && version === outputCheck) {
+			output = result;
+			audio.dispatchEvent(new Event('heardoutputchange'));
+		}
+	}
+	async function loadLicensed() {
+		if (licensed === 'stereo+atmos') {
+			await refreshOutput();
+			if (disposed) return;
+			if (output === 'supported') {
+				const spatialUrl = licensedStreamUrl(track.id, true);
+				try {
+					const head = await fetch(spatialUrl, { method: 'HEAD', credentials: 'omit', cache: 'no-store',
+						signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
+					atmos = head.ok && head.headers.get('X-Heard-Audio-Format') === 'ec3-joc';
+				} catch { /* Use the publisher's stereo edition if its spatial edition cannot be verified. */ }
+			}
+		}
+		if (disposed) return;
+		resolvingMedia = false;
+		audio.src = licensedStreamUrl(track.id, atmos);
+	}
+	if (licensed) {
+		void loadLicensed();
+	} else if (!fileId) {
 		const aac =
 			audio.canPlayType('audio/webm; codecs="opus"') !== "probably" &&
 			Boolean(audio.canPlayType('audio/mp4; codecs="mp4a.40.2"'));
 		audio.src = streamUrl(track.id, aac ? "aac" : "opus");
 	} else {
-		void localFile(track.id)
-			.then((file) => {
+		void localRecording(fileId)
+			.then(async (recording) => {
 				if (disposed) return;
-				url = URL.createObjectURL(file);
+				if (!recording) throw new Error("Arquivo ausente na biblioteca.");
+				atmos = recording.formatChecked ? recording.entry.audioFormat === 'ec3-joc' : await isAtmosFile(recording.file);
+				if (disposed) return;
+				resolvingMedia = false;
+				if (atmos) void refreshOutput();
+				url = URL.createObjectURL(recording.file);
 				audio.src = url;
 			})
 			.catch(() => {
@@ -298,6 +342,7 @@ export function prepare(track: Entry): PreparedDeck {
 		preservePitch = true,
 	) {
 		stopRateRamp();
+		if (atmos) return;
 		const start = Math.max(0.25, Math.min(1.35, fromRate));
 		const end = Math.max(0.25, Math.min(1.35, toRate));
 		setPreservesPitch(audio, preservePitch);
@@ -323,7 +368,8 @@ export function prepare(track: Entry): PreparedDeck {
 	}
 
 	function ensureFx(allowSuspended = true): FxGraph | null {
-		if (disposed) return null;
+		// Connecting to Web Audio decodes to PCM and loses the Atmos object metadata.
+		if (disposed || resolvingMedia || atmos) return null;
 		if (fx) {
 			if (fx.ctx.state === "suspended") getSharedContext();
 			return fx;
@@ -555,6 +601,10 @@ export function prepare(track: Entry): PreparedDeck {
 
 	return {
 		audio,
+		source: fileId ? 'file' : licensed ? 'licensed' : 'stream',
+		get atmos() { return atmos; },
+		get spatial() { return output; },
+		refreshOutput() { if (atmos) void refreshOutput(); },
 		warmFx(allowSuspended) {
 			return Boolean(ensureFx(allowSuspended));
 		},
@@ -609,6 +659,7 @@ export function prepare(track: Entry): PreparedDeck {
 		setVocalLevel(level: number) {
 			const clamped = Math.max(0, Math.min(1, level));
 			currentVocal = clamped;
+			if (atmos || resolvingMedia) return;
 			const graph = clamped < 1 ? ensureFx(false) : fx;
 			if (graph) {
 				const now = graph.ctx.currentTime;
@@ -856,6 +907,7 @@ export function prepare(track: Entry): PreparedDeck {
 		close() {
 			if (disposed) return;
 			disposed = true;
+			controller.abort();
 			stopRateRamp();
 			audio.pause();
 			audio.removeAttribute("src");

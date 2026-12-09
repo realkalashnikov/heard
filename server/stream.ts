@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Constants, Innertube } from "youtubei.js";
 import { fetchForYouTube } from "./youtube-fetch.js";
+import { inspectAsset, licensedEditions, type LicensedAsset } from './licensed-audio.js';
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const MAX_CHUNK = 1_048_576;
@@ -237,23 +238,24 @@ function setCorsHeaders(res: ServerResponse) {
 	res.setHeader("Access-Control-Allow-Headers", "Range");
 	res.setHeader(
 		"Access-Control-Expose-Headers",
-		"Content-Range, Content-Length, Accept-Ranges, X-Heard-Stream-Error",
+		"Content-Range, Content-Length, Accept-Ranges, X-Heard-Stream-Error, X-Heard-Audio-Format",
 	);
 	res.setHeader("Accept-Ranges", "bytes");
 	res.setHeader("Cache-Control", "no-store");
 }
 
 async function fetchUpstream(
-	resolved: ResolvedStream,
+	resolved: ResolvedStream | LicensedAsset,
 	rangeHeader: string | undefined,
 	signal: AbortSignal,
 ) {
 	return fetch(resolved.url, {
 		headers: {
-			...clientHeaders(resolved.client),
+			...('client' in resolved ? clientHeaders(resolved.client) : resolved.etag ? { 'If-Match': resolved.etag } : {}),
 			...(rangeHeader ? { Range: rangeHeader } : {}),
 		},
 		signal,
+		redirect: 'client' in resolved ? 'follow' : 'error',
 	});
 }
 
@@ -276,6 +278,12 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 	}
 	const codec: AudioCodec =
 		url.searchParams.get("codec") === "aac" ? "aac" : "opus";
+	const editions = licensedEditions(videoId);
+	const spatial = url.searchParams.get('edition') === 'atmos';
+	if (spatial && !editions?.atmos) {
+		res.writeHead(404).end();
+		return;
+	}
 
 	const abort = new AbortController();
 	const timeout = setTimeout(() => abort.abort(), 22000);
@@ -283,7 +291,8 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 	res.on("close", onClose);
 
 	try {
-		let resolved = await resolveStream(videoId, codec);
+		const licensedUrl = spatial ? editions?.atmos : editions?.stereo;
+		let resolved = licensedUrl ? await inspectAsset(licensedUrl, spatial, abort.signal) : await resolveStream(videoId, codec);
 		if (req.method === "HEAD") {
 			if (!resolved.contentLength) {
 				const probe = await fetchUpstream(resolved, "bytes=0-0", abort.signal);
@@ -293,6 +302,7 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 				);
 			}
 			res.setHeader("Content-Type", resolved.mime);
+			if ('joc' in resolved && resolved.joc) res.setHeader('X-Heard-Audio-Format', 'ec3-joc');
 			if (resolved.contentLength) {
 				res.setHeader("Content-Length", String(resolved.contentLength));
 			}
@@ -335,7 +345,7 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 					: undefined;
 
 		let upstream = await fetchUpstream(resolved, upstreamRange, abort.signal);
-		if (upstream.status === 403 || upstream.status === 410) {
+		if ('client' in resolved && (upstream.status === 403 || upstream.status === 410)) {
 			void upstream.body?.cancel();
 			resolved = await resolveStream(videoId, codec, true);
 			upstream = await fetchUpstream(resolved, upstreamRange, abort.signal);
@@ -351,6 +361,13 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 		}
 
 		const upstreamContentRange = upstream.headers.get("content-range");
+		if (!('client' in resolved) && upstreamRange) {
+			const expected = `${upstreamRange.replace('=', ' ')}/${resolved.contentLength}`;
+			if (upstream.status !== 206 || upstreamContentRange !== expected) {
+				void upstream.body?.cancel();
+				throw new Error('A origem licenciada não respeitou o intervalo solicitado.');
+			}
+		}
 		const detectedTotal =
 			resolved.contentLength ?? parseTotalFromContentRange(upstreamContentRange);
 		if (detectedTotal && !resolved.contentLength) {
@@ -359,6 +376,7 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 
 		const contentType =
 			upstream.headers.get("content-type") || resolved.mime;
+		if ('joc' in resolved && resolved.joc) res.setHeader('X-Heard-Audio-Format', 'ec3-joc');
 		res.setHeader("Content-Type", contentType);
 
 		const isPartial =
@@ -402,6 +420,7 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 		}
 	} catch (error) {
 		if (!res.headersSent) {
+			res.removeHeader('X-Heard-Audio-Format');
 			if (error instanceof StreamLoginRequired) res.setHeader("X-Heard-Stream-Error", "upstream-session-required");
 			res.setHeader("Content-Type", "application/json");
 			res

@@ -1,5 +1,6 @@
 import { Innertube, YTNodes } from 'youtubei.js';
 import { coverResponse } from './cover.js';
+import { withEditions } from './licensed-audio.js';
 import { fetchForYouTube } from './youtube-fetch.js';
 import { upgradeCoverUrl, type Entry, type Kind } from '../packages/core/src/catalog.js';
 
@@ -190,7 +191,12 @@ export async function catalogResponse(url: URL): Promise<Response> {
 		};
     cache.set(key, saved);
   }
-	try { return Response.json(await saved.result, { headers: { 'Cache-Control': 'public, max-age=120' } }); }
+	try {
+		const data = await saved.result;
+		return Response.json({ ...data, entries: data.entries.map(withEditions),
+			sections: data.sections?.map(s => ({ ...s, entries: s.entries.map(withEditions) })) },
+		{ headers: { 'Cache-Control': 'public, max-age=120' } });
+	}
   catch { if (cache.get(key) === saved) cache.delete(key); return Response.json({ error: 'YouTube Music indisponível. Tente novamente.' }, { status: 502 }); }
 }
 

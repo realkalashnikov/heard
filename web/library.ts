@@ -1,4 +1,5 @@
 import type { Entry } from "../packages/core/src/catalog";
+import { isAtmosFile } from "./atmos";
 import { scheduleProfilePush, SYNC_KEYS } from "./sync";
 
 const SYNC_SET = new Set<string>(SYNC_KEYS);
@@ -48,7 +49,7 @@ export function remember(key: string, value: unknown) {
 	}
 }
 
-type Recording = { entry: Entry; file: File; artwork?: Blob };
+type Recording = { entry: Entry; file: File; artwork?: Blob; formatChecked?: boolean };
 export type ImportedPlaylist = { id: string; title: string; entries: Entry[]; importedAt: number };
 let connection: Promise<IDBDatabase> | undefined;
 function database() {
@@ -125,24 +126,44 @@ export async function localLibrary(): Promise<Entry[]> {
 		rows.onerror = () => reject(rows.error);
 	});
 }
-export async function localFile(id: string): Promise<File> {
+export async function localRecording(id: string): Promise<Recording | undefined> {
 	const db = await database();
 	return new Promise((resolve, reject) => {
 		const req = db.transaction("recordings").objectStore("recordings").get(id);
-		req.onsuccess = () =>
-			req.result
-				? resolve(req.result.file)
-				: reject(new Error("Arquivo ausente na biblioteca."));
+		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => reject(req.error);
 	});
 }
-export async function importFile(file: File): Promise<Entry> {
+export async function localFile(id: string): Promise<File> {
+	const recording = await localRecording(id);
+	if (!recording) throw new Error("Arquivo ausente na biblioteca.");
+	return recording.file;
+}
+
+function bindingKey(id: string) { return `heard:catalog-file:${id}`; }
+
+export function linkedFileId(id: string): string | null {
+	try { return localStorage.getItem(bindingKey(id)); } catch { return null; }
+}
+
+export function unlinkFile(id: string) { localStorage.removeItem(bindingKey(id)); }
+
+/** Link only after the file is committed; replacing a link doesn't delete the previous recording. */
+export async function importFile(file: File, forTrack?: Entry): Promise<Entry> {
 	const { parseBlob } = await import("music-metadata");
-	const metadata = await parseBlob(file, { duration: true }).catch(
-		() => undefined,
-	);
-	if (!metadata && !file.type.startsWith("audio/"))
+	const [metadata, atmos] = await Promise.all([
+		parseBlob(file, { duration: true }).catch(() => undefined),
+		isAtmosFile(file),
+	]);
+	if (!atmos && !metadata?.format.codec && !file.type.startsWith("audio/"))
 		throw new Error("Formato de áudio não reconhecido.");
+	if (forTrack && (forTrack.source !== 'youtube' || forTrack.kind !== 'song' || !/^[\w-]{11}$/.test(forTrack.id))) {
+		throw new Error("Escolha uma gravação do catálogo.");
+	}
+	const duration = metadata?.format.duration;
+	if (forTrack?.seconds && (!duration || Math.abs(duration - forTrack.seconds) > 3)) {
+		throw new Error("A duração não corresponde à faixa. Escolha a mesma gravação completa.");
+	}
 	const tags = metadata?.common;
 	const image = tags?.picture?.find((x) =>
 		["image/jpeg", "image/png", "image/webp"].includes(x.format),
@@ -154,18 +175,20 @@ export async function importFile(file: File): Promise<Entry> {
 		kind: "song",
 		source: "local",
 		id: crypto.randomUUID(),
-		title: tags?.title || file.name.replace(/\.[^.]+$/, ""),
-		artist: tags?.artist ?? "",
-		album: tags?.album,
-		seconds: Math.round(metadata?.format.duration ?? 0),
+		title: forTrack?.title || tags?.title || file.name.replace(/\.[^.]+$/, ""),
+		artist: forTrack?.artist || tags?.artist || "",
+		album: forTrack?.album || tags?.album,
+		seconds: Math.round(duration ?? 0),
+		audioFormat: atmos ? 'ec3-joc' : undefined,
 	};
 	const db = await database();
 	await new Promise<void>((resolve, reject) => {
 		const tx = db.transaction("recordings", "readwrite");
-		tx.objectStore("recordings").add({ entry, file, artwork });
+		tx.objectStore("recordings").add({ entry, file, artwork, formatChecked: true });
 		tx.oncomplete = () => resolve();
 		tx.onabort = () => reject(tx.error);
 		tx.onerror = () => reject(tx.error);
 	});
+	if (forTrack) localStorage.setItem(bindingKey(forTrack.id), entry.id);
 	return withCover({ entry, file, artwork });
 }

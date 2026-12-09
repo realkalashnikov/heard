@@ -1,4 +1,5 @@
 export const directStreamFailure = "O áudio direto desta faixa não está disponível agora.";
+export const streamSessionFailure = "O YouTube pediu uma sessão ao servidor do Heard. O áudio direto está indisponível.";
 
 type RequestHeaders = (src: string, init: RequestInit) => Promise<Response>;
 
