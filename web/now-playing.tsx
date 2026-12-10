@@ -123,8 +123,17 @@ export function NowPlaying({
 	const RepeatIcon = repeat === "one" ? RepeatOnce : Repeat;
 	const vocalsReduced = !official && !atmos && vocalLevel < 1;
 	const vocalButton = useRef<HTMLButtonElement>(null);
+	const trackMenu = useRef<HTMLDetailsElement>(null);
 	const outputDescription = atmos === 'supported' ? 'O dispositivo informa suporte à renderização espacial.'
 		: atmos === 'unsupported' ? 'A saída atual não oferece renderização espacial.' : 'Este navegador não confirma a saída espacial.';
+
+	function selectAction(action: () => void) {
+		if (trackMenu.current) {
+			trackMenu.current.open = false;
+			trackMenu.current.querySelector('summary')?.focus({ preventScroll: true });
+		}
+		action();
+	}
 
 	return (
 		<section
@@ -156,20 +165,20 @@ export function NowPlaying({
 								>
 									<Heart weight={saved ? "fill" : "regular"} />
 								</button>
-								<details className="now-menu">
+								<details className="now-menu" ref={trackMenu}>
 									<summary className="icon" aria-label="Mais opções da faixa">
 										<DotsThree weight="bold" />
 									</summary>
 									<div className="now-menu-list">
-										{track.source === 'youtube' && <button type="button" onClick={onChooseFile}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>}
-										{linkedFile && <button type="button" onClick={onUnlinkFile}>Voltar ao streaming</button>}
-										<button type="button" onClick={() => onAddToQueue(track)}>
+										{track.source === 'youtube' && <button type="button" onClick={() => selectAction(onChooseFile)}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>}
+										{linkedFile && <button type="button" onClick={() => selectAction(onUnlinkFile)}>Voltar ao streaming</button>}
+										<button type="button" onClick={() => selectAction(() => onAddToQueue(track))}>
 											Adicionar à fila
 										</button>
 										{hasLastfm && (
 											<button
 												type="button"
-												onClick={() => onNavigate("lastfm")}
+												onClick={() => selectAction(() => onNavigate("lastfm"))}
 											>
 												Ver no Last.fm
 											</button>
@@ -177,11 +186,7 @@ export function NowPlaying({
 										{track.source === "youtube" && (
 											<button
 												type="button"
-												onClick={() =>
-													void openExternalUrl(
-														`https://music.youtube.com/watch?v=${track.id}`,
-													)
-												}
+												onClick={() => selectAction(() => void openExternalUrl(`https://music.youtube.com/watch?v=${track.id}`))}
 											>
 												Abrir no YouTube Music
 											</button>

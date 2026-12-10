@@ -113,6 +113,7 @@ let pendingRestore: { key: string; position: number; playing: boolean } | null =
 
 export type Transport = {
 	position(): number;
+	wantsPlayback(): boolean;
 	pause(): void;
 	resume(): void;
 	seek(seconds: number): void;
@@ -391,6 +392,7 @@ export function AudioDeck({
 
 		controls.current = {
 			position: positionOf,
+			wantsPlayback: () => wantsPlayback && !audio.ended,
 			pause: () => {
 				++playAttempt;
 				wantsPlayback = false;
@@ -960,7 +962,7 @@ export function useQueue() {
 		}
 	}
 
-	function retryAudio(playing = true) {
+	function retryAudio(playing = controls.current?.wantsPlayback() ?? (state.status === 'playing' || state.status === 'loading')) {
 		if (!current) return;
 		const position = controls.current?.position() ?? state.position;
 		controls.current?.pause();
@@ -976,7 +978,7 @@ export function useQueue() {
 		else if (state.status === "playing" || state.status === "loading") controls.current?.pause();
 		else if (state.status === "error" && current && official?.key !== key) {
 			// Replace the failed audio element, not the occurrence already in the queue.
-			retryAudio();
+			retryAudio(true);
 		} else controls.current?.resume();
 	}
 

@@ -156,6 +156,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		const timeout = window.setTimeout(() => fail("O YouTube demorou a abrir o player."), 20000);
 		controls.current = {
 			position: currentTime,
+			wantsPlayback: () => wantsPlay && status !== "ended",
 			pause: () => { wantsPlay = false; replacing = false; waitingSince = 0; if (ready) player?.pauseVideo(); emit("paused"); save(); },
 			resume: () => { if (failed) retryManually(); else play(); },
 			seek: (time) => {

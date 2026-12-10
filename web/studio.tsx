@@ -556,7 +556,7 @@ export function Studio() {
 			const entry = await importFile(file, target.track);
 			setLocals(prior => [entry, ...prior]);
 			const active = currentPlayer.current;
-			if (active.current?.key === target.key) active.retryAudio(active.state.status !== 'paused');
+			if (active.current?.key === target.key) active.retryAudio();
 			setNotice(`Arquivo vinculado a ${target.track.title} neste dispositivo.`);
 		} catch (error) {
 			setNotice(error instanceof Error ? error.message : 'Não foi possível vincular o arquivo.');
@@ -567,7 +567,7 @@ export function Studio() {
 		if (!track || bindingBusy.current) return;
 		try {
 			unlinkFile(track.id);
-			player.retryAudio(player.state.status !== 'paused');
+			player.retryAudio();
 		} catch { setNotice('Não foi possível remover o vínculo neste dispositivo.'); }
 	}
 
