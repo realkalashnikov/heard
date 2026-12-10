@@ -317,7 +317,8 @@ export function Studio() {
 		return saved.map((entry) => localById.get(entry.id) ?? entry);
 	}, [localById, saved]);
 	const savedIds = new Set(saved.map((x) => x.id));
-	const playlist = route.page === "playlist" ? playlists.find(({ id }) => id === route.id) : undefined;
+	const imported = route.page === "playlist" ? playlists.find(({ id }) => id === route.id) : undefined;
+	const playlist = useMemo(() => imported && { ...imported, entries: imported.entries.map(entry => localById.get(entry.id) ?? entry) }, [imported, localById]);
 	const effectiveVolume = muted ? 0 : volume;
 	const duration = player.state.duration || track?.seconds || 0;
 	const canPrev =
@@ -804,6 +805,7 @@ export function Studio() {
 							track={currentTrack}
 							onExplore={exploreTerm}
 							onOpenPlaylist={openPlaylist}
+							onPlayPlaylist={player.replaceQueue}
 							onSavePlaylist={async (item) => {
 								await writePlaylist(item);
 								setPlaylists((previous) => [item, ...previous.filter((playlist) => playlist.id !== item.id)]);

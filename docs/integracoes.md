@@ -18,4 +18,8 @@ Teste com uma música com duração e artista conhecidos: tocar deve atualizar *
 
 ## Spotify
 
-Em **Spotify**, escolha o JSON de playlists extraído do pacote **Dados da conta**, selecione a playlist, busque as faixas e salve na **Biblioteca**. O Heard preserva ordem e duplicatas e mostra o que não conseguiu resolver. Esse formato fornece a lista de faixas; cues e efeitos do Spotify Mix não são importados.
+1. Em [Spotify no Heard](https://realkalashnikov.github.io/heard/?tela=integracoes/spotify), abra o JSON de playlists do pacote **Dados da conta** e escolha a sua playlist. Para experimentar sem exportar seus dados, use o [JSON de exemplo com Que Tal e Por Supuesto](exemplo-playlist-spotify.json).
+2. Clique em **Buscar faixas**. Se você já importou sua cópia de uma gravação em **Biblioteca → Importar áudio**, o Heard usa o arquivo quando título, artista e álbum correspondem a uma única cópia. Para as demais, procura no catálogo. Uma falha de consulta aparece separada de uma faixa sem correspondência; as faixas encontradas continuam disponíveis.
+3. Use **Tocar faixas encontradas** ou **Salvar na Biblioteca**. A fila preserva a ordem, inclusive uma segunda ocorrência da mesma música. O JSON contém referências: a disponibilidade da gravação depende da fonte de áudio.
+
+A exportação documentada pelo Spotify fornece as faixas e a ordem, sem os pontos de corte nem os efeitos do Mix. Importar a playlist não cria exemplos de treino. Para treinar o Automix, use áudio autorizado para essa finalidade e seus próprios cortes e avaliações no Heard. [Dados exportados pelo Spotify](https://support.spotify.com/br-pt/article/understanding-my-data/) · [política para desenvolvedores](https://developer.spotify.com/policy).

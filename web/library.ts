@@ -99,7 +99,17 @@ export async function writePlaylist(playlist: ImportedPlaylist | string) {
 		const tx = db.transaction("playlists", "readwrite");
 		const store = tx.objectStore("playlists");
 		if (typeof playlist === "string") store.delete(playlist);
-		else store.put(playlist);
+		else {
+			const existing = store.get(playlist.id);
+			existing.onsuccess = () => {
+				if (existing.result?.entries.length > playlist.entries.length) {
+					reject(new Error('A Biblioteca já tem uma versão mais completa desta playlist. Ela foi mantida.'));
+					return;
+				}
+				const entries = playlist.entries.map(entry => entry.source === 'local' ? { ...entry, cover: undefined } : entry);
+				store.put({ ...playlist, entries });
+			};
+		}
 		tx.oncomplete = () => resolve();
 		tx.onabort = () => reject(tx.error);
 	});

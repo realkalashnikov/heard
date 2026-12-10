@@ -42,23 +42,39 @@ function titleKey(value: string) {
 	return normalized(value.replace(/\s*\(?\s*(?:feat\.|ft\.|part\.)\s+.*$/i, ""));
 }
 
+function sameArtist(candidate: string, artist: string) {
+	return normalized(candidate) === artist || candidate.split(/[,•;]/).some(name => normalized(name) === artist);
+}
+
+export function matchSpotifyFile(track: SpotifyTrack, library: Entry[]) {
+	const title = normalized(track.title);
+	const artist = normalized(track.artist);
+	const album = normalized(track.album);
+	if (!title || !artist) return;
+	const matches = library.filter(entry => entry.source === 'local' && entry.kind === 'song' &&
+		normalized(entry.title) === title && sameArtist(entry.artist, artist) && (!album || normalized(entry.album ?? '') === album));
+	// Two copies may be different masters. Leave ambiguous files to the listener's explicit binding.
+	if (matches.length === 1) return matches[0];
+}
+
 export function matchSpotifyTrack(track: SpotifyTrack, entries: Entry[]) {
 	const title = titleKey(track.title);
 	const artist = normalized(track.artist);
 	const matches = entries.filter((entry) => {
 		if (entry.kind !== "song" || entry.source !== "youtube" || !title || !artist || titleKey(entry.title) !== title) return false;
-		return normalized(entry.artist) === artist || entry.artist.split(/[,•]/).some((name) => normalized(name) === artist);
+		return sameArtist(entry.artist, artist);
 	});
 	const album = normalized(track.album);
 	return matches.find((entry) => album && normalized(entry.album ?? "") === album) ?? matches[0];
 }
 
-export async function resolveSpotifyPlaylist(source: SpotifyPlaylist, signal: AbortSignal, onProgress: (completed: number) => void) {
+export async function resolveSpotifyPlaylist(source: SpotifyPlaylist, signal: AbortSignal, onProgress: (completed: number) => void, library: Entry[] = []) {
 	const { title, tracks, skipped } = source;
 	const idBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([title, tracks])));
 	const id = Array.from(new Uint8Array(idBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-	const pending = new Map<string, Promise<Entry | undefined>>();
-	const results = new Array<Entry | undefined>(tracks.length);
+	type Result = Entry | 'unavailable' | undefined;
+	const pending = new Map<string, Promise<Result>>();
+	const results = new Array<Result>(tracks.length);
 	let next = 0;
 	let complete = 0;
 	async function resolveTracks() {
@@ -69,10 +85,17 @@ export async function resolveSpotifyPlaylist(source: SpotifyPlaylist, signal: Ab
 			const key = JSON.stringify(track);
 			let match = pending.get(key);
 			if (!match) {
-				const q = `${track.title} ${track.artist}`.slice(0, 180);
-				match = fetchCatalog(new URLSearchParams({ q, kind: "song" }).toString(), {
-					signal: AbortSignal.any([signal, AbortSignal.timeout(18000)]),
-				}).then(({ entries }) => matchSpotifyTrack(track, entries));
+				const file = matchSpotifyFile(track, library);
+				if (file) match = Promise.resolve(file);
+				else {
+					const q = `${track.title} ${track.artist}`.slice(0, 180);
+					match = fetchCatalog(new URLSearchParams({ q, kind: "song" }).toString(), {
+						signal: AbortSignal.any([signal, AbortSignal.timeout(18000)]),
+					}).then(({ entries }) => matchSpotifyTrack(track, entries)).catch(() => {
+						signal.throwIfAborted();
+						return 'unavailable' as const;
+					});
+				}
 				pending.set(key, match);
 			}
 			results[index] = await match;
@@ -81,7 +104,8 @@ export async function resolveSpotifyPlaylist(source: SpotifyPlaylist, signal: Ab
 		}
 	}
 	await Promise.all([resolveTracks(), resolveTracks(), resolveTracks()]);
-	const entries = results.filter((entry): entry is Entry => Boolean(entry));
+	const entries = results.filter((entry): entry is Entry => typeof entry === 'object');
 	const playlist: ImportedPlaylist = { id, title, entries, importedAt: Date.now() };
-	return { playlist, missing: tracks.filter((_, index) => !results[index]), skipped };
+	return { playlist, missing: tracks.filter((_, index) => results[index] === undefined),
+		unavailable: tracks.filter((_, index) => results[index] === 'unavailable'), skipped };
 }

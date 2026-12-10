@@ -1,0 +1,12 @@
+{
+  "playlists": [
+    {
+      "name": "Exemplo Heard · Marina Sena",
+      "items": [
+        { "track": { "trackName": "Que Tal", "artistName": "Marina Sena", "albumName": "Vício Inerente" } },
+        { "track": { "trackName": "Por Supuesto", "artistName": "Marina Sena", "albumName": "De Primeira" } },
+        { "track": { "trackName": "Que Tal", "artistName": "Marina Sena", "albumName": "Vício Inerente" } }
+      ]
+    }
+  ]
+}
