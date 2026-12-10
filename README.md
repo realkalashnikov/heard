@@ -64,6 +64,8 @@ bun run build
 
 No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp), **Que Tal** tocou pela busca, avançou pela régua e retomou do ponto salvo após pausa e recarga. No Android sem Discord instalado, **Conectar Discord** abriu o Chrome. No [teste Linux](docs/que-tal-linux-interrompida.webp), a busca encontrou a faixa, mas o áudio direto ficou indisponível. O Heard também abriu no [macOS](docs/inicio-macos-sdk.webp) e no [simulador iOS](docs/inicio-ios-sdk.webp), com e sem o SDK. O [estado da entrega](docs/estado.md) registra as medições por plataforma. A [beta.2 disponível para download](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) é anterior a essas mudanças.
 
+**Verificar áudio no Linux:** a opção `linux_playback` do [teste do aplicativo](https://github.com/realkalashnikov/heard/actions/workflows/native-presence.yml) mede a saída de som do DEB com a busca de **Que Tal** e, separadamente, com um FLAC de referência importado pela Biblioteca. [Busca no DEB](docs/linux-deb-busca.webp) · [versão sem SDK](docs/linux-deb-sem-sdk.webp).
+
 Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que contém `include/discordpp.h` do SDK oficial. Deixe a variável vazia para compilar só o player e as demais integrações. Use `bun run native` para que o instalador inclua a biblioteca da plataforma:
 
 - **Windows:** `bun run native build --bundles nsis`. Para a pasta portátil, use `--no-bundle` e mantenha a DLL ao lado de `heard.exe`.

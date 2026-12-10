@@ -232,7 +232,7 @@ async fn resolve_stream(
 	video_id: &str,
 	codec: &str,
 	force_refresh: bool,
-) -> Result<ResolvedStream, String> {
+) -> Result<ResolvedStream, &'static str> {
 	let cache_key = format!("{video_id}:{codec}");
 	if !force_refresh {
 		if let Ok(guard) = cache().lock() {
@@ -291,6 +291,8 @@ async fn resolve_stream(
 		),
 	];
 
+	let attempts = clients.len();
+	let mut session_challenges = 0;
 	for (ua, client_ctx) in clients {
 		let mut headers = HeaderMap::new();
 		if let Ok(val) = HeaderValue::from_str(ua) {
@@ -318,17 +320,20 @@ async fn resolve_stream(
 		else {
 			continue;
 		};
+		if !resp.status().is_success() {
+			continue;
+		}
 		let Ok(json) = resp.json::<Value>().await else {
 			continue;
 		};
-		let Some(formats) = json
-			.get("streamingData")
-			.and_then(|s| s.get("adaptiveFormats"))
+		let picked = json
+			.pointer("/streamingData/adaptiveFormats")
 			.and_then(Value::as_array)
-		else {
-			continue;
-		};
-		let Some(picked) = pick_audio_format(formats, codec) else {
+			.and_then(|formats| pick_audio_format(formats, codec));
+		let Some(picked) = picked else {
+			if json.pointer("/playabilityStatus/status").and_then(Value::as_str) == Some("LOGIN_REQUIRED") {
+				session_challenges += 1;
+			}
 			continue;
 		};
 
@@ -349,7 +354,15 @@ async fn resolve_stream(
 		return Ok(resolved);
 	}
 
-	Err("Stream de áudio indisponível para esta faixa.".into())
+	Err(resolution_failure(attempts, session_challenges))
+}
+
+fn resolution_failure(attempts: usize, session_challenges: usize) -> &'static str {
+	if attempts > 0 && attempts == session_challenges {
+		"upstream-session-required"
+	} else {
+		"resolution-unavailable"
+	}
 }
 
 fn cors_response(status: StatusCode, body: Vec<u8>) -> Response<Vec<u8>> {
@@ -360,7 +373,7 @@ fn cors_response(status: StatusCode, body: Vec<u8>) -> Response<Vec<u8>> {
 		.header("Access-Control-Allow-Headers", "Range")
 		.header(
 			"Access-Control-Expose-Headers",
-			"Content-Range, Content-Length, Accept-Ranges",
+			"Content-Range, Content-Length, Accept-Ranges, X-Heard-Stream-Error",
 		)
 		.header("Accept-Ranges", "bytes")
 		.header("Cache-Control", "no-store")
@@ -369,6 +382,39 @@ fn cors_response(status: StatusCode, body: Vec<u8>) -> Response<Vec<u8>> {
 }
 
 pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+	// Only the explicitly selected recording in a debug build. No URLs, headers from
+	// the provider or account data. A probe can race the original media request.
+	#[cfg(debug_assertions)]
+	let trace = {
+		let id = request.uri().path().trim_matches('/');
+		if is_valid_video_id(id) && std::env::var("HEARD_TRACE_RECORDING").as_deref() == Ok(id) {
+			use std::sync::atomic::{AtomicUsize, Ordering};
+			static SEQUENCE: AtomicUsize = AtomicUsize::new(1);
+			let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+			let probe = request.uri().query().unwrap_or("").split('&').any(|part| part == "heard-probe=1");
+			let range = request.headers().contains_key("range");
+			eprintln!("heardstream-check {seq} start probe={probe} method={} range={range}", request.method());
+			Some(seq)
+		} else {
+			None
+		}
+	};
+	let response = serve_stream(request).await;
+	#[cfg(debug_assertions)]
+	if let Some(seq) = trace {
+		let reason = response.headers().get("X-Heard-Stream-Error").and_then(|h| h.to_str().ok()).unwrap_or("none");
+		eprintln!("heardstream-check {seq} end status={} reason={reason}", response.status().as_u16());
+	}
+	response
+}
+
+fn stream_failure(status: StatusCode, reason: &'static str) -> Response<Vec<u8>> {
+	let mut response = cors_response(status, Vec::new());
+	response.headers_mut().insert("X-Heard-Stream-Error", HeaderValue::from_static(reason));
+	response
+}
+
+async fn serve_stream(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 	if request.method() == Method::OPTIONS {
 		return cors_response(StatusCode::NO_CONTENT, Vec::new());
 	}
@@ -390,7 +436,7 @@ pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response
 
 	let mut resolved = match resolve_stream(video_id, codec, false).await {
 		Ok(item) => item,
-		Err(err) => return cors_response(StatusCode::SERVICE_UNAVAILABLE, err.into_bytes()),
+		Err(reason) => return stream_failure(StatusCode::SERVICE_UNAVAILABLE, reason),
 	};
 
 	if request.method() == Method::HEAD {
@@ -430,27 +476,27 @@ pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response
 					resolved = fresh;
 					continue;
 				}
-				return cors_response(StatusCode::BAD_GATEWAY, b"Upstream 403".to_vec());
+				return stream_failure(StatusCode::BAD_GATEWAY, "media-forbidden");
 			}
 			Ok(resp) => {
 				upstream = Some(resp);
 				break;
 			}
 			Err(_) => {
-				return cors_response(StatusCode::BAD_GATEWAY, b"Upstream fetch error".to_vec());
+				return stream_failure(StatusCode::BAD_GATEWAY, "media-network-error");
 			}
 		}
 	}
 
 	let Some(resp) = upstream else {
-		return cors_response(StatusCode::BAD_GATEWAY, b"No upstream response".to_vec());
+		return stream_failure(StatusCode::BAD_GATEWAY, "media-network-error");
 	};
 
 	let status = resp.status();
 	if !status.is_success() && status != reqwest::StatusCode::PARTIAL_CONTENT {
-		return cors_response(
+		return stream_failure(
 			StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY),
-			Vec::new(),
+			"media-http-error",
 		);
 	}
 
@@ -467,7 +513,7 @@ pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response
 		.map(str::to_owned);
 
 	let Ok(bytes) = resp.bytes().await else {
-		return cors_response(StatusCode::BAD_GATEWAY, b"Stream read failed".to_vec());
+		return stream_failure(StatusCode::BAD_GATEWAY, "media-read-error");
 	};
 
 	let out_status = if status == reqwest::StatusCode::PARTIAL_CONTENT || content_range.is_some() {
@@ -506,6 +552,20 @@ pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn resolution_and_media_failures_are_distinguishable_even_when_both_are_503() {
+		assert_eq!(resolution_failure(3, 3), "upstream-session-required");
+		assert_eq!(resolution_failure(3, 2), "resolution-unavailable");
+		assert_eq!(resolution_failure(0, 0), "resolution-unavailable");
+		for reason in [resolution_failure(3, 3), resolution_failure(3, 0), "media-http-error"] {
+			let response = stream_failure(StatusCode::SERVICE_UNAVAILABLE, reason);
+			assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+			assert_eq!(response.headers()["X-Heard-Stream-Error"], reason);
+			assert!(response.headers()["Access-Control-Expose-Headers"].to_str().unwrap().contains("X-Heard-Stream-Error"));
+			assert!(response.body().is_empty());
+		}
+	}
 
 	#[test]
 	fn range_caps_to_max_chunk() {
