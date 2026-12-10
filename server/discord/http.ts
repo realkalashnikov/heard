@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { allowedOrigin, authorizationReturn, callback, encryptionKey, exchange, PresenceError, startAuthorization } from "./auth.js";
+import { allowedOrigin, callback, encryptionKey, exchange, PresenceError, startAuthorization } from "./auth.js";
+import { discordReturnLocation } from "../account/return.js";
 import { sdkAvailable } from "./runtime.js";
 import { createSession, forgetSession } from "./sessions.js";
 
@@ -18,7 +19,7 @@ export async function discordHandler(req: IncomingMessage, res: ServerResponse) 
 	try {
 		const query = new URL(req.url || "/", callback()).searchParams;
 		if (req.method === "GET" && query.has("state")) {
-			res.writeHead(303, { Location: authorizationReturn(query) }).end();
+			res.writeHead(303, { Location: await discordReturnLocation(query) }).end();
 			return;
 		}
 		if (origin && !allowedOrigin(origin)) throw new PresenceError(403, "Origem do player desconhecida.");

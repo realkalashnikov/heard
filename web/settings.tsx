@@ -2,6 +2,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { LyricPrefs } from "../packages/core/src/lyrics";
+import type { HeardAccount } from "./account";
 import { SPONSOR_CATEGORIES, SPONSOR_CATEGORY_LABELS, type SponsorCategory } from "../packages/core/src/sponsorblock";
 import { type automixStats, exportVotesDataset, exportWeights, type HeardMix, importWeights, MIX_STYLE_LABELS, resetWeights } from "./automix";
 import { PageHeading } from "./browse";
@@ -89,9 +90,10 @@ export function useUpdatePreferences(onNotice: (message: string) => void) {
 	} };
 }
 
-export function SettingsView({ tab, onTab, appearance, playback, automix, lyrics, onLyrics, updates, syncAvailable, onNotice }: {
+export function SettingsView({ tab, onTab, account, appearance, playback, automix, lyrics, onLyrics, updates, syncAvailable, onNotice }: {
 	tab: SettingsTab;
 	onTab: (tab: SettingsTab) => void;
+	account: HeardAccount;
 	appearance: Appearance;
 	playback: Playback;
 	automix: Automix;
@@ -108,6 +110,7 @@ export function SettingsView({ tab, onTab, appearance, playback, automix, lyrics
 			{tabs.map(({ id, label }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => onTab(id)}>{label}</button>)}
 		</fieldset>
 		{tab === "general" && <>
+			<AccountSettings account={account} />
 			<AppearanceSettings {...appearance} />
 			<PlaybackSettings {...playback} automix={automix} onNotice={onNotice} />
 			<ProfileTransfer available={syncAvailable} onNotice={onNotice} />
@@ -115,6 +118,29 @@ export function SettingsView({ tab, onTab, appearance, playback, automix, lyrics
 		{tab === "lyrics" && <LyricsSettings prefs={lyrics} onChange={onLyrics} />}
 		{tab === "updates" && <UpdatesSettings {...updates} />}
 	</div>;
+}
+
+function AccountSettings({ account }: { account: HeardAccount }) {
+	const { name, signedIn, favorites, busy } = account;
+	return <section className="settings-card heard-account" aria-labelledby="account-heading">
+		<h2 id="account-heading">Conta Heard</h2>
+		{signedIn ? <>
+			{name ? <p>Conectado como <strong>{name}</strong></p> : <p>{account.notice ? "Biblioteca indisponível" : "Carregando sua biblioteca…"}</p>}
+			{name && <p className="service-note">{favorites.length === 0 ? "Suas favoritas do catálogo aparecerão na Biblioteca." : `${favorites.length} ${favorites.length === 1 ? "favorita na sua conta" : "favoritas na sua conta"}.`}</p>}
+			<div className="service-actions">
+				{!name && account.notice && <button type="button" className="pill" onClick={account.reload}>Tentar novamente</button>}
+				<button type="button" className="pill quiet" disabled={busy} onClick={account.logout}>{busy ? "Saindo…" : "Sair da conta"}</button>
+			</div>
+		</> : <>
+			<p className="service-note">Ouça sem login. Entre com Discord para guardar as favoritas do catálogo e abri-las em outros dispositivos.</p>
+			{account.appUrl ? <div className="service-actions">
+				<a className="pill" href={account.appUrl} target="_blank" rel="noreferrer">Abrir Discord no navegador</a>
+				<button type="button" className="pill accent" disabled={busy} onClick={account.resume}>Já autorizei</button>
+				<button type="button" className="text-link" onClick={account.cancel}>Cancelar</button>
+			</div> : <button type="button" className="pill accent" disabled={busy} onClick={account.login}>{busy ? "Conectando…" : "Entrar com Discord"}</button>}
+		</>}
+		{account.notice && <output className="service-note">{account.notice}</output>}
+	</section>;
 }
 
 function ProfileTransfer({ available, onNotice }: { available: boolean | null; onNotice: (message: string) => void }) {

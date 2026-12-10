@@ -8,6 +8,7 @@ import { profileHandler } from './server/profile.ts';
 import { jamHandler } from './server/jam.ts';
 import { discordHandler } from './server/discord/http.ts';
 import { attachPresence } from './server/discord/socket.ts';
+import { accountHandler } from './server/account/http.ts';
 
 export default defineConfig({
 	plugins: [{
@@ -20,6 +21,7 @@ export default defineConfig({
 			server.middlewares.use(async (req, res, next) => {
 				const url = new URL(req.url ?? '/', 'http://localhost');
 				if (url.pathname === '/api/discord') return discordHandler(req, res);
+				if (url.pathname === '/api/account') return accountHandler(req, res);
 				if (url.pathname === '/api/lastfm') return lastfmHandler(req, res);
 				if (url.pathname === '/api/stream') return streamHandler(req, res);
 				if (url.pathname === '/api/lyrics') return lyricsHandler(req, res);

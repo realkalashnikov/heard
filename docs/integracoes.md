@@ -1,5 +1,11 @@
 # Ativar as integrações do Heard
 
+## Conta Heard
+
+Em [Ajustes → Conta Heard](https://realkalashnikov.github.io/heard/?tela=ajustes), escolha **Entrar com Discord** e autorize na mesma aba. O Heard pede seu nome e identificador (`identify`). O coração da busca passa a gravar as favoritas do catálogo na sua conta. Para conferir, abra a Biblioteca, recarregue e entre com o mesmo Discord em outro navegador. Em **Sair da conta**, o Heard volta às favoritas do visitante naquele dispositivo. Playlists importadas, arquivos, histórico local e credenciais das integrações continuam no dispositivo. Para mostrar a faixa no perfil Discord, use [a integração de presença](presenca-e-controles.md) separadamente.
+
+O servidor usa `DATABASE_URL` (ou `POSTGRES_URL`), `DISCORD_SESSION_KEY` (32 bytes aleatórios em base64url) e o callback HTTPS cadastrado em `DISCORD_REDIRECT_URI`, por padrão `https://realkalashnikov-heard.vercel.app/api/discord`. Para um Discord de desenvolvimento, cadastre o callback do seu Vite e defina o ID e a URI correspondentes. A conta funciona sem o binário Social SDK. [Identidade, sessão e retorno ao aplicativo](adr/0006-conta-heard.md).
+
 ## Last.fm
 
 Registre **Heard** em <https://www.last.fm/api/account/create>. No projeto Vercel do Heard, configure `LASTFM_API_KEY` e `LASTFM_SHARED_SECRET` como variáveis de **Production** e publique novamente. Em desenvolvimento, use `.env.local` com `bun run dev`. Nunca use prefixo `VITE_` para o segredo.

@@ -1023,6 +1023,10 @@ h2 {
 	margin-bottom: 18px;
 }
 
+.heard-account { overflow-wrap: anywhere; }
+.heard-account p { margin: 0 0 12px; }
+.heard-account output { display: block; margin: 12px 0 0; }
+
 .settings-advanced {
 	margin-top: 8px;
 	border-radius: 12px;

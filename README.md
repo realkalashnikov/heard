@@ -26,6 +26,8 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 | --- | --- |
 | ![Tela de Ajustes limpa e direta](docs/ajustes.png) | ![Aplicativo Heard no Windows](docs/app-windows.png) |
 
+**[Abrir Ajustes → Conta Heard](https://realkalashnikov.github.io/heard/?tela=ajustes)**. Você pode ouvir como visitante. Para guardar favoritas, escolha **Entrar com Discord**, volte à busca e toque no coração de uma faixa. A mesma conta abre essas faixas em **Biblioteca → Favoritas** em outro dispositivo. Ao sair, voltam as favoritas do visitante. [Tela de entrada](docs/conta-heard-visitante.webp) · [conta de teste em tela estreita](docs/conta-heard-celular.webp).
+
 ## Destaques
 
 - **Streaming direto e biblioteca local**: busque faixas, artistas e álbuns do YouTube Music, importe áudio local (MP3/FLAC/OGG/WAV/M4A), favorite faixas e continue ouvindo com **Autoplay** automático na fila. A disponibilidade de streaming depende do YouTube e da região.

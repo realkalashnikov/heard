@@ -51,6 +51,7 @@ import {
 } from "./automix";
 import type { Transition } from "./transition";
 import { useLastfm } from "./lastfm";
+import { useHeardAccount } from "./account";
 import { useMediaSession } from "./media-session";
 import { backend, useCatalog } from "./music";
 import { AudioDeck, useQueue } from "./playback";
@@ -130,9 +131,11 @@ export function Studio() {
 			return valid.length ? valid : DEFAULT_SPONSOR_CATEGORIES;
 		},
 	);
-	const [saved, setSaved] = useState<Entry[]>(() =>
+	const account = useHeardAccount();
+	const [guestSaved, setGuestSaved] = useState<Entry[]>(() =>
 		readPreference("saved", []),
 	);
+	const saved = account.signedIn ? account.favorites : guestSaved;
 	const [theme, setTheme] = useState(() => readPreference("theme", "auto"));
 	const [backdrop, setBackdrop] = useState<BackdropMaterial>(() =>
 		readPreference<BackdropMaterial>("backdrop", "mica"),
@@ -243,7 +246,7 @@ export function Studio() {
 
 	useEffect(() => {
 		const refreshFromStore = () => {
-			setSaved(readPreference("saved", []));
+			setGuestSaved(readPreference("saved", []));
 			setTheme(readPreference("theme", "auto"));
 			setBackdrop(readPreference<BackdropMaterial>("backdrop", "mica"));
 			setMesh(readPreference("mesh", true));
@@ -478,6 +481,10 @@ export function Studio() {
 	}
 
 	function save(entry: Entry) {
+		if (account.signedIn) {
+			void account.favorite(entry).catch(error => setNotice(error.message));
+			return;
+		}
 		const list = savedIds.has(entry.id)
 			? saved.filter((x) => x.id !== entry.id)
 			: [entry, ...saved];
@@ -485,7 +492,7 @@ export function Studio() {
 			"saved",
 			list.map((x) => (x.source === "local" ? { ...x, cover: undefined } : x)),
 		);
-		setSaved(list);
+		setGuestSaved(list);
 		if (lastfm.account && entry.artist)
 			void fm(
 				{
@@ -863,6 +870,7 @@ export function Studio() {
 					{route.page === "settings" && (
 						<SettingsView
 							tab={route.tab}
+							account={account}
 							onTab={(tab) => navigate({ page: "settings", tab }, { scroll: false })}
 							appearance={{
 								theme, onTheme: setTheme, backdrop, onBackdrop: setBackdrop,

@@ -1,4 +1,6 @@
-# Estado da entrega · 09/12/2026
+# Estado da entrega · 10/12/2026
+
+**[Conta Heard em Ajustes](https://realkalashnikov.github.io/heard/?tela=ajustes).** No Edge com os handlers do Heard e banco Neon reais, duas identidades Discord simuladas tiveram favoritas distintas. Favoritar, recarregar, sair com uma segunda aba aberta, voltar à primeira conta e remover a favorita passaram. As favoritas do visitante reapareceram após a saída. O cancelamento voltou à mesma aba e o fluxo não fez pedidos de presença. [Visitante no desktop](conta-heard-visitante.webp) · [conta de teste em 320 × 740](conta-heard-celular.webp). Para repetir: `bun run build` e `python scripts/check-account.py` com Playwright, Edge e `DATABASE_URL` de teste. O login com consentimento de uma pessoa no Discord e o retorno em cada app instalado exigem verificação ao vivo.
 
 **Player de áudio (sem vídeo automático).** Na busca real em Edge/Vite, **Que Tal** decodificou até 21.554 bytes a 1,080 s, passou de 83.453 a 101.133 bytes entre 93,240 e 94,331 s após a régua e, pausada em 94,691 s, retomou a mesma ocorrência até 95,963 s. Os três trechos tiveram sinal RMS de 0,153 / 0,271 / 0,235; o teste não salva áudio. [Captura local](que-tal-audio-local.webp). A Vercel ainda respondeu `503 upstream-session-required` para o streaming de **Que Tal**. Nenhuma fonte integral alternativa está configurada para servir publicamente essa gravação. [Fontes confrontadas por faixa](fontes-de-audio.md).
 
