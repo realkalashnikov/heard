@@ -95,16 +95,16 @@ def live_playback(driver, screenshot, sink, trace_log, local_file=None, gapless=
             const target = slot.deck.source === 'file' ? url?.protocol === 'blob:'
                 : slot.deck.source === 'licensed' ? url?.searchParams.get('id') === 'c-sSVY8axz8'
                 : url?.pathname === '/c-sSVY8axz8';
-            return { key: slot.key, source: slot.deck.source, target,
+            return { key: slot.key, source: slot.deck.source, target, effectsRunning: slot.deck.effectsRunning,
                 seconds: a.currentTime, duration: Number.isFinite(a.duration) ? a.duration : 0,
                 ready: a.readyState, paused: a.paused, seeking: a.seeking, error: a.error?.code ?? null,
                 decoded: a.webkitAudioDecodedByteCount ?? null, rate: a.playbackRate,
                 bufferedTo: a.buffered.length ? a.buffered.end(a.buffered.length - 1) : 0 };''')
 
     def session():
-        return driver.execute_script('''const {key, position, playing, queue} = JSON.parse(sessionStorage.getItem('heard:session-playback') || '{}');
+        return driver.execute_script('''const {key, position, playing, queue, directOutput} = JSON.parse(sessionStorage.getItem('heard:session-playback') || '{}');
             const track = queue?.find(row => row.key === key)?.track;
-            return {key, position, playing, title: track?.title, artist: track?.artist, id: track?.id};''')
+            return {key, position, playing, directOutput: directOutput === true, title: track?.title, artist: track?.artist, id: track?.id};''')
 
     def sound(lo, hi):
         def at_position(_):
@@ -123,7 +123,8 @@ def live_playback(driver, screenshot, sink, trace_log, local_file=None, gapless=
         end = media()
         assert rms > .001 and end and end['key'] == key and end['seconds'] > start['seconds'], (start, end, rms)
         assert not driver.find_elements(By.CSS_SELECTOR, 'iframe[src*="/embed/"]')
-        print(f"{title} ({start['source']}), {start['seconds']:.3f} → {end['seconds']:.3f} s; RMS {rms:.5f}", flush=True)
+        print(f"{title} ({start['source']}), {start['seconds']:.3f} → {end['seconds']:.3f} s; RMS {rms:.5f}; "
+              f"efeitos ativos: {end['effectsRunning']}; saída recuperada: {session()['directOutput']}", flush=True)
         return end
 
     try:
@@ -164,6 +165,7 @@ def live_playback(driver, screenshot, sink, trace_log, local_file=None, gapless=
         resume = visible('.bar button[aria-label="Reproduzir"]')
         restored = session()
         assert not restored['playing'] and restored['key'] == saved['key'] and abs(restored['position']-saved['position']) < 1
+        assert restored['directOutput'] == saved['directOutput']
         resume.click()
         sound(saved['position'], saved['position']+9)
         print(f"{title}: pausa em {saved['position']:.3f} s; mesma ocorrência após recarga.", flush=True)

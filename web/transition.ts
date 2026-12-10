@@ -39,6 +39,7 @@ export type MixTweaks = {
 export type PreparedDeck = {
 	audio: HTMLAudioElement;
 	readonly source: "stream" | "licensed" | "file";
+	readonly effectsRunning: boolean;
 	readonly atmos: boolean;
 	readonly spatial: SpatialOutput;
 	refreshOutput(): void;
@@ -259,7 +260,7 @@ function hold(param: AudioParam, when: number) {
 }
 
 /** A prepared deck owns its local object URL and lightweight Web Audio FX + Karaoke chain. */
-export function prepare(track: Entry): PreparedDeck {
+export function prepare(track: Entry, { directOutput = false } = {}): PreparedDeck {
 	const audio = new Audio();
 	audio.crossOrigin = "anonymous";
 	audio.preload = "auto";
@@ -369,7 +370,7 @@ export function prepare(track: Entry): PreparedDeck {
 
 	function ensureFx(allowSuspended = true): FxGraph | null {
 		// Connecting to Web Audio decodes to PCM and loses the Atmos object metadata.
-		if (disposed || resolvingMedia || atmos) return null;
+		if (disposed || directOutput || resolvingMedia || atmos) return null;
 		if (fx) {
 			if (fx.ctx.state === "suspended") getSharedContext();
 			return fx;
@@ -602,6 +603,7 @@ export function prepare(track: Entry): PreparedDeck {
 	return {
 		audio,
 		source: fileId ? 'file' : licensed ? 'licensed' : 'stream',
+		get effectsRunning() { return fx?.ctx.state === 'running'; },
 		get atmos() { return atmos; },
 		get spatial() { return output; },
 		refreshOutput() { if (atmos) void refreshOutput(); },

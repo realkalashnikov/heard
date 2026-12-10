@@ -11,6 +11,7 @@ import {
 import { analyzeEntry, type HeardMix, type MixStyle, planMix } from "./automix";
 import type { SpatialOutput } from './atmos';
 import { readPreference, remember } from "./library";
+import { watchMediaClock } from './media-clock';
 import { directStreamFailure, streamNeedsSession, streamSessionFailure } from "./stream-failure";
 import {
 	bpmMatchRate,
@@ -38,6 +39,7 @@ type SavedSession = {
 	position: number;
 	playing: boolean;
 	videoChoice?: "youtube";
+	directOutput?: true;
 };
 
 type LiveDeckSlot = {
@@ -68,6 +70,7 @@ function readSession(): SavedSession | null {
 					? Math.max(0, parsed.position)
 					: 0,
 			playing: Boolean(parsed.playing),
+			directOutput: parsed.directOutput === true ? true : undefined,
 			// Older sessions saved an automatic video fallback. Keep the occurrence and time, not that choice.
 			videoChoice: parsed.videoChoice === "youtube" ? "youtube" : undefined,
 		};
@@ -84,6 +87,7 @@ function writeSession(patch: Partial<SavedSession>) {
 			next.position = patch.position ?? 0;
 			next.playing = patch.playing ?? Boolean(patch.key);
 			next.videoChoice = patch.videoChoice;
+			next.directOutput = patch.directOutput;
 		}
 		const serialized = JSON.stringify({
 			...next,
@@ -100,7 +104,7 @@ function writeSession(patch: Partial<SavedSession>) {
 	}
 }
 
-let pendingRestore: { key: string; position: number; playing: boolean } | null =
+let pendingRestore: Pick<SavedSession, 'key' | 'position' | 'playing' | 'directOutput'> | null =
 	(() => {
 		const saved = readSession();
 		if (!saved || !saved.key) return null;
@@ -108,6 +112,7 @@ let pendingRestore: { key: string; position: number; playing: boolean } | null =
 			key: saved.key,
 			position: saved.position,
 			playing: saved.playing,
+			directOutput: saved.directOutput,
 		};
 	})();
 
@@ -140,6 +145,7 @@ export type DeckProps = {
 	onMixEnd: (mix: ActiveMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
+	onStalledEffects: (key: string) => void;
 	onNotice?: (message: string) => void;
 	controls: React.RefObject<Transport | null>;
 	volume: number;
@@ -158,6 +164,7 @@ export function AudioDeck({
 	track,
 	controls,
 	onEvent,
+	onStalledEffects,
 	onNotice,
 	volume,
 	vocalLevel,
@@ -177,6 +184,7 @@ export function AudioDeck({
 	plan.current = { next, transition, onAdvance, onMix, onMixEnd };
 	const latest = useRef({
 		onEvent,
+		onStalledEffects,
 		onNotice,
 		volume,
 		vocalLevel,
@@ -185,6 +193,7 @@ export function AudioDeck({
 	});
 	latest.current = {
 		onEvent,
+		onStalledEffects,
 		onNotice,
 		volume,
 		vocalLevel,
@@ -207,12 +216,13 @@ export function AudioDeck({
 	useEffect(() => {
 		let active = true;
 		const prepared = spare.current;
+		const restore = pendingRestore?.key === itemKey ? pendingRestore : null;
 		const hotDeck =
-			liveGlobal.__heardLiveDeck?.key === itemKey && pendingRestore?.key !== itemKey
+			liveGlobal.__heardLiveDeck?.key === itemKey && !restore
 				? liveGlobal.__heardLiveDeck.deck
 				: null;
-		const deck =
-			hotDeck ?? (prepared?.key === itemKey ? prepared.deck : prepare(track));
+		const deck = hotDeck ?? (prepared?.key === itemKey && !restore?.directOutput
+			? prepared.deck : prepare(track, { directOutput: restore?.directOutput }));
 		if (prepared && prepared.deck !== deck) prepared.deck.close();
 		let fading = tail.current;
 		tail.current = null;
@@ -227,8 +237,6 @@ export function AudioDeck({
 		liveGlobal.__heardLiveDeck = { key: itemKey, deck };
 		spare.current = null;
 		const audio = deck.audio;
-		const restore =
-			!hotDeck && pendingRestore?.key === itemKey ? pendingRestore : null;
 		pendingRestore = null;
 		let deferredSeek = restore?.position ?? null;
 		let wantsPlayback = hotDeck ? !audio.paused : restore?.playing ?? true;
@@ -672,8 +680,16 @@ export function AudioDeck({
 		if (hotDeck) persistNow();
 
 		let saveTick = 0;
+		const stalled = watchMediaClock();
 		const timer = window.setInterval(() => {
-			if (!audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 3 && !buffering && !advancing) {
+			const shouldAdvance = !audio.paused && !audio.ended && !audio.seeking && audio.readyState >= 3 && !buffering && !advancing;
+			const watchEffects = shouldAdvance && deck.effectsRunning && wantsPlayback && !needsGesture && !audio.error
+				&& !fading && !pendingHandoff && deferredSeek === null && audio.playbackRate > 0 && bufferedSeconds(audio) >= 1;
+			if (stalled(watchEffects ? audio.currentTime : null, performance.now())) {
+				latest.current.onStalledEffects(itemKey);
+				return;
+			}
+			if (shouldAdvance) {
 				// Persist session every ~10s instead of 1s to avoid main-thread localStorage stutters
 				saveTick = (saveTick + 1) % 40;
 				if (saveTick === 0) persistNow();
@@ -962,11 +978,11 @@ export function useQueue() {
 		}
 	}
 
-	function retryAudio(playing = controls.current?.wantsPlayback() ?? (state.status === 'playing' || state.status === 'loading')) {
+	function retryAudio(playing = controls.current?.wantsPlayback() ?? (state.status === 'playing' || state.status === 'loading'), directOutput?: true) {
 		if (!current) return;
 		const position = controls.current?.position() ?? state.position;
 		controls.current?.pause();
-		pendingRestore = { key, position, playing };
+		pendingRestore = { key, position, playing, directOutput };
 		writeSession({ ...pendingRestore, videoChoice: undefined });
 		setOfficial(null);
 		setState({ status: playing ? 'loading' : 'paused', duration: state.duration, position });
@@ -1041,6 +1057,9 @@ export function useQueue() {
 		official: official?.key === key ? official : null,
 		openOfficial,
 		retryAudio,
+		recoverStalledEffects: (stalledKey: string) => {
+			if (stalledKey === key && controls.current?.wantsPlayback()) retryAudio(true, true);
+		},
 		closeOfficial,
 		saveOfficialPosition: (position: number, playing: boolean) => writeSession({ key, position, playing, videoChoice: "youtube" }),
 		current,

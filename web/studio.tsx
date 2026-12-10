@@ -927,6 +927,7 @@ export function Studio() {
 					track={track}
 					controls={player.controls}
 					onEvent={player.onEvent}
+					onStalledEffects={player.recoverStalledEffects}
 					onNotice={setNotice}
 					volume={effectiveVolume}
 					vocalLevel={vocalLevel}
