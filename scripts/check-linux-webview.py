@@ -1,6 +1,7 @@
 """Check the packaged WebKitGTK app. An optional live test measures its own Pulse sink."""
 from array import array
 from math import sqrt
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ from selenium import webdriver
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.file_detector import UselessFileDetector
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import Select, WebDriverWait
 from selenium.webdriver.webkitgtk.service import Service
 
 
@@ -26,12 +27,62 @@ def print_trace(path, label):
         print('Nenhum evento do handler para a faixa neste intervalo.', flush=True)
 
 
-def live_playback(driver, screenshot, sink, trace_log, local_file=None):
+def print_audio_warnings(path):
+    # Only report known classes of GStreamer errors, never arbitrary log text/URLs.
+    log = path.read_text(errors='replace').lower() if path.exists() else ''
+    for name, text in [('conexão Pulse recusada', 'connection refused'),
+                       ('nenhuma saída de áudio', 'failed to create gstreamer audio sink'),
+                       ('saída automática indisponível', 'failed to change autoaudiosink'),
+                       ('saída fora de PLAYING', 'unexpectedly not in playing state'),
+                       ('falta de plugin', 'missing a plug-in'),
+                       ('elementos sem formato comum', 'not-negotiated')]:
+        if text in log:
+            print('Aviso encontrado no log do processo:', name, flush=True)
+
+
+def output_rms(sink):
+    args = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'pulse', '-i', f'{sink}.monitor',
+            '-t', '0.5', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1']
+    pcm = array('h', subprocess.check_output(args, timeout=8))
+    return sqrt(sum(x*x for x in pcm) / len(pcm)) / 32768 if pcm else 0
+
+
+def check_monitor(sink, temp):
+    reference = temp / 'calibracao.wav'
+    subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                    'sine=frequency=550:duration=8', str(reference)], check=True)
+    with subprocess.Popen(['paplay', '--device', sink, str(reference)]) as tone:
+        try:
+            level = output_rms(sink)
+            print(f'Calibração do monitor PulseAudio (paplay, fora do Heard): RMS {level:.5f}', flush=True)
+            assert level > .01, 'O monitor não captou o tom de calibração.'
+        finally:
+            tone.terminate()
+
+
+def diagnose_output(sink):
+    # Record the routing and the level even if the media clock never started.
+    try:
+        def pulse(resource):
+            return json.loads(subprocess.check_output(['pactl', '-f', 'json', 'list', resource], timeout=4))
+        dest = next(s for s in pulse('sinks') if s['name'] == sink)
+        inputs = pulse('sink-inputs')
+        routed = [s for s in inputs if str(s['sink']) == str(dest['index'])]
+        print('Saída de teste:', dest['state'], 'entradas:', len(routed), 'total:', len(inputs),
+              'ativas sem mute:', sum(not s['corked'] and not s['mute'] for s in routed), flush=True)
+        print('RMS no instante da falha:', round(output_rms(sink), 5), flush=True)
+    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
+        print('Não foi possível medir a saída de diagnóstico:', type(error).__name__, flush=True)
+
+
+def live_playback(driver, screenshot, sink, trace_log, local_file=None, gapless=False):
     wait = WebDriverWait(driver, 65)
     title, artist = ('Tom de referência', 'Heard') if local_file else ('Que Tal', 'Marina Sena, Fleezus')
     duration = 120 if local_file else 190.021
-    source = 'file' if local_file else 'stream'
+    sources = ('file',) if local_file else ('stream', 'licensed')
     prefix = 'heard-linux-file' if local_file else 'heard-linux'
+    if gapless:
+        prefix += '-gapless'
 
     def visible(selector):
         return wait.until(lambda d: next((el for el in d.find_elements(By.CSS_SELECTOR, selector) if el.is_displayed()), None))
@@ -40,10 +91,15 @@ def live_playback(driver, screenshot, sink, trace_log, local_file=None):
         return driver.execute_script('''const slot = window.__heardLiveDeck;
             if (!slot) return null;
             const a = slot.deck.audio;
-            return { key: slot.key, source: slot.deck.source, target: slot.deck.source === 'file'
-                    ? a.currentSrc.startsWith('blob:') : a.currentSrc.includes('/c-sSVY8axz8'),
+            const url = a.currentSrc ? new URL(a.currentSrc) : null;
+            const target = slot.deck.source === 'file' ? url?.protocol === 'blob:'
+                : slot.deck.source === 'licensed' ? url?.searchParams.get('id') === 'c-sSVY8axz8'
+                : url?.pathname === '/c-sSVY8axz8';
+            return { key: slot.key, source: slot.deck.source, target,
                 seconds: a.currentTime, duration: Number.isFinite(a.duration) ? a.duration : 0,
-                ready: a.readyState, paused: a.paused, seeking: a.seeking, error: a.error?.code ?? null };''')
+                ready: a.readyState, paused: a.paused, seeking: a.seeking, error: a.error?.code ?? null,
+                decoded: a.webkitAudioDecodedByteCount ?? null, rate: a.playbackRate,
+                bufferedTo: a.buffered.length ? a.buffered.end(a.buffered.length - 1) : 0 };''')
 
     def session():
         return driver.execute_script('''const {key, position, playing, queue} = JSON.parse(sessionStorage.getItem('heard:session-playback') || '{}');
@@ -57,33 +113,41 @@ def live_playback(driver, screenshot, sink, trace_log, local_file=None):
                 return None
             if state['error']:
                 raise AssertionError(f'Erro do elemento de áudio: {state}')
-            return state if (state['source'] == source and state['target'] and abs(state['duration']-duration) < .4
+            return state if (state['source'] in sources and state['target'] and abs(state['duration']-duration) < .4
                              and not state['paused'] and not state['seeking'] and state['ready'] >= 3
                              and lo < state['seconds'] < hi) else None
 
         start = wait.until(at_position)
         # Only the packaged app is routed to this monitor. Keep the level, discard the PCM.
-        args = ['ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'pulse', '-i', f'{sink}.monitor',
-                '-t', '0.5', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1']
-        pcm = array('h', subprocess.check_output(args, timeout=8))
-        rms = sqrt(sum(x*x for x in pcm) / len(pcm)) / 32768 if pcm else 0
+        rms = output_rms(sink)
         end = media()
         assert rms > .001 and end and end['key'] == key and end['seconds'] > start['seconds'], (start, end, rms)
         assert not driver.find_elements(By.CSS_SELECTOR, 'iframe[src*="/embed/"]')
-        print(f"{title} ({source}), {start['seconds']:.3f} → {end['seconds']:.3f} s; RMS {rms:.5f}", flush=True)
+        print(f"{title} ({start['source']}), {start['seconds']:.3f} → {end['seconds']:.3f} s; RMS {rms:.5f}", flush=True)
         return end
 
     try:
+        if gapless:
+            # The original failure and screenshot stay intact. Select a fresh occurrence
+            # of the same library recording with the regular, effect-free player setting.
+            visible('.rail a[aria-label="Ajustes"]').click()
+            selector = Select(wait.until(lambda d: d.find_element(By.XPATH, '//select[option[@value="gapless"]]')))
+            print('Comparação do arquivo: de', selector.first_selected_option.text, 'para Sem intervalo.', flush=True)
+            selector.select_by_value('gapless')
+            assert selector.first_selected_option.get_attribute('value') == 'gapless'
         if local_file:
             visible('.rail a[aria-label="Biblioteca"]').click()
-            driver.find_element(By.CSS_SELECTOR, 'input[type="file"][multiple]').send_keys(str(local_file))
+            if not gapless:
+                driver.find_element(By.CSS_SELECTOR, 'input[type="file"][multiple]').send_keys(str(local_file))
         else:
             visible('.rail a[aria-label="Buscar"]').click()
             visible('input[type="search"]').send_keys('que tal')
+        previous = session().get('key')
         visible(f'button[aria-label="Tocar {title}, {artist}"]').click()
         def selected(_):
             row = session()
-            return row.get('key') if row.get('title') == title and row.get('artist') == artist and (local_file or row.get('id') == 'c-sSVY8axz8') else None
+            if row.get('key') != previous and row.get('title') == title and row.get('artist') == artist:
+                return row.get('key') if local_file or row.get('id') == 'c-sSVY8axz8' else None
         key = wait.until(selected)
         sound(2, 30)
         slider = visible('.bar input[aria-label="Posição da faixa"]')
@@ -106,7 +170,9 @@ def live_playback(driver, screenshot, sink, trace_log, local_file=None):
         assert driver.save_screenshot(str(screenshot.with_name(f'{prefix}-resumed.png')))
         visible('.bar button[aria-label="Pausar"]').click()
     except Exception:
-        print(f'Estado de {title} no pacote:', media(), flush=True)
+        print(f'Estado de {title} no pacote:', media(), 'sessão:', session(), flush=True)
+        if local_file:
+            diagnose_output(sink)
         if not local_file:
             print_trace(trace_log, 'Handler antes da sonda:')
             diagnosis = driver.execute_async_script('''const done = arguments[0], src = window.__heardLiveDeck?.deck.audio.src;
@@ -128,9 +194,11 @@ def main(binary, has_sdk, screenshot, temp):
     options.set_capability('browserName', 'wry')
     # Ubuntu 24.04's WebKitGTK wrapper predates the service= constructor.
     sink = os.environ.get('HEARD_TEST_SINK')
+    if sink:
+        check_monitor(sink, temp)
     trace_log = temp / 'webdriver.log'
     service = Service(executable_path=shutil.which('WebKitWebDriver'), log_output=str(trace_log) if sink else None,
-                      env={**os.environ, 'HEARD_TRACE_RECORDING': 'c-sSVY8axz8'} if sink else None)
+                      env={**os.environ, 'HEARD_TRACE_RECORDING': 'c-sSVY8axz8', 'GST_DEBUG': '2'} if sink else None)
     service.start()
     try:
         with webdriver.Remote(command_executor=service.service_url, options=options) as driver:
@@ -161,12 +229,18 @@ def main(binary, has_sdk, screenshot, temp):
                     except Exception as error:
                         errors.append(error)
                         print('Falhou:', 'arquivo de controle' if file else 'busca real', type(error).__name__, flush=True)
+                        if file:
+                            try:
+                                live_playback(driver, Path(screenshot), sink, trace_log, file, gapless=True)
+                            except Exception as comparison:
+                                print('Falhou também em Sem intervalo:', type(comparison).__name__, flush=True)
                 if errors:
                     raise errors[0]
     finally:
         service.stop()
         if sink:
             print_trace(trace_log, 'Handler ao encerrar (sonda marcada com probe=true):')
+            print_audio_warnings(trace_log)
 
 
 if __name__ == '__main__':

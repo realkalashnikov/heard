@@ -17,6 +17,12 @@ case ${1:?Expected linux, macos or ios} in
     if $has_sdk; then grep -F 'libdiscord_partner_sdk.so =>' <<< "$deps"; else ! grep -F 'discord_partner_sdk' <<< "$deps" || exit 1; fi
     if [[ ${HEARD_CHECK_LINUX_PLAYBACK:-false} == true ]]; then
       pulseaudio --check || pulseaudio --start --exit-idle-time=-1
+      # WebKitGTK mounts the local socket named by PULSE_SERVER in its sandbox.
+      # In a headless session the daemon may use a socket outside XDG_RUNTIME_DIR.
+      server=$(LC_ALL=C pactl info | sed -n 's/^Server String: //p')
+      socket=${server#unix:}
+      [[ "$socket" = /* && -S "$socket" ]] || { echo 'O teste requer um socket PulseAudio local.'; exit 1; }
+      export PULSE_SERVER="unix:$socket"
       export HEARD_TEST_SINK="heard_test_$$" PULSE_SINK="heard_test_$$"
       module=$(pactl load-module module-null-sink sink_name="$HEARD_TEST_SINK")
       trap 'pactl unload-module "$module"' EXIT
