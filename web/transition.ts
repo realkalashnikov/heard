@@ -42,6 +42,7 @@ export type PreparedDeck = {
 	readonly effectsRunning: boolean;
 	readonly atmos: boolean;
 	readonly spatial: SpatialOutput;
+	readOutputRms(): number | null;
 	refreshOutput(): void;
 	warmFx(allowSuspended?: boolean): boolean;
 	sharedTime(): number | null;
@@ -579,6 +580,7 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 	}
 
 	const meterSamples = new Float32Array(1024);
+	let outputMeter: AnalyserNode | undefined;
 	let monitoringMix = false;
 	let monitorBypass = false;
 	let referenceLevel = 1;
@@ -606,6 +608,19 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 		get effectsRunning() { return fx?.ctx.state === 'running'; },
 		get atmos() { return atmos; },
 		get spatial() { return output; },
+		// The playback check observes the existing output after volume and effects.
+		// Never route a direct/Atmos element through Web Audio just to measure it.
+		readOutputRms() {
+			if (!fx || fx.ctx.state !== 'running') return null;
+			if (!outputMeter) {
+				outputMeter = fx.ctx.createAnalyser();
+				outputMeter.fftSize = meterSamples.length;
+				fx.output.connect(outputMeter);
+				fx.cleanupNodes.push(outputMeter);
+			}
+			outputMeter.getFloatTimeDomainData(meterSamples);
+			return Math.sqrt(meterSamples.reduce((sum, x) => sum + x * x, 0) / meterSamples.length);
+		},
 		refreshOutput() { if (atmos) void refreshOutput(); },
 		warmFx(allowSuspended) {
 			return Boolean(ensureFx(allowSuspended));

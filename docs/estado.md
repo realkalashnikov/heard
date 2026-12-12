@@ -1,4 +1,10 @@
-# Estado da entrega · 10/12/2026
+# Estado da entrega · 12/12/2026
+
+## Teste de áudio nos apps Apple
+
+Em **Native player and Discord SDK**, a opção `apple_playback` executa a busca real e o controle com um WAV de 120 s em processos separados do pacote de diagnóstico, no macOS e no simulador iOS. O medidor lê a saída do deck **depois do volume e dos efeitos**. Para passar, precisa encontrar a gravação e a duração esperadas, medir RMS acima de 0,001 no início, após a régua e após a recarga, com a mesma ocorrência. Se o sistema usar uma saída direta sem medidor, o teste informa `unmeasured`. Esse teste digital não identifica o dispositivo físico nem atesta Atmos.
+
+**Conferência do roteiro em Edge/Vite.** Na [busca real](verificacao-apple-busca-edge.webp), **Que Tal — Marina Sena, Fleezus** teve RMS 0,06914 no início, 0,17451 após a régua (93,209 → 94,498 s) e 0,14407 na retomada. Pausa em 94,500 s, mesma ocorrência após recarga, até 95,838 s. O [arquivo de controle](verificacao-apple-arquivo-edge.webp) teve RMS 0,09300 / 0,09712 / 0,09294; a pausa em 60,053 s foi preservada. Com o volume em zero, o controle foi reprovado mesmo com 57.344 bytes decodificados e 1,425 s de avanço. Esses números são do navegador no Windows. No Pages publicado em `8b45a27`, o clique em **Tocar Que Tal, Marina Sena, Fleezus** retornou `503 upstream-session-required`, duração zero e zero bytes decodificados.
 
 ## Áudio no DEB · `2465d7a`
 

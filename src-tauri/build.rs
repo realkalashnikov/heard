@@ -270,6 +270,15 @@ fn build_discord_sdk() {
 }
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(heard_apple_playback_check)");
+    println!("cargo:rerun-if-env-changed=TAURI_HEARD_APPLE_PLAYBACK_CHECK");
+    println!("cargo:rerun-if-changed=../scripts/check-apple-playback.js");
+    if std::env::var("CARGO_CFG_TARGET_VENDOR").as_deref() == Ok("apple")
+        && std::env::var("PROFILE").as_deref() == Ok("debug")
+        && std::env::var("TAURI_HEARD_APPLE_PLAYBACK_CHECK").as_deref() == Ok("1")
+    {
+        println!("cargo:rustc-cfg=heard_apple_playback_check");
+    }
     println!("cargo:rustc-check-cfg=cfg(heard_discord_sdk)");
     build_discord_sdk();
     tauri_build::build();

@@ -11,6 +11,10 @@ on:
         description: Play the real Que Tal search result and measure Linux audio before and after a seek and reload
         type: boolean
         default: false
+      apple_playback:
+        description: Measure Que Tal and a reference file in the macOS app and iOS simulator after playback, seek and reload
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -68,6 +72,7 @@ jobs:
       - name: Build and open the packaged application
         env:
           HEARD_CHECK_LINUX_PLAYBACK: ${{ inputs.linux_playback }}
+          HEARD_CHECK_APPLE_PLAYBACK: ${{ inputs.apple_playback }}
         run: bash scripts/check-native-launch.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

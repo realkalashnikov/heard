@@ -66,6 +66,8 @@ No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp
 
 **Áudio no Linux:** com **Automix** selecionado, o Heard recuperou automaticamente a saída de um FLAC importado nos DEBs com e sem SDK. O arquivo tocou [depois do salto pela régua](docs/linux-deb-saida-direta-regua.webp) e [retomou na mesma ocorrência após recarga](docs/linux-deb-saida-direta-retomada.webp), com sinal medido nas duas versões. Na [busca de **Que Tal**](docs/linux-deb-busca-2465d7a.webp), o servidor retornou `503` antes de fornecer o áudio. [Medições no DEB](docs/estado.md#áudio-no-deb--2465d7a).
 
+**Áudio nos apps Apple:** o [teste de reprodução](docs/estado.md#teste-de-áudio-nos-apps-apple) procura **Que Tal** e também importa um tom de referência. Mede o som antes e depois da régua e na retomada após recarregar. [Busca](docs/verificacao-apple-busca-edge.webp) e [arquivo](docs/verificacao-apple-arquivo-edge.webp) mostram a verificação inicial desse roteiro no Edge.
+
 Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que contém `include/discordpp.h` do SDK oficial. Deixe a variável vazia para compilar só o player e as demais integrações. Use `bun run native` para que o instalador inclua a biblioteca da plataforma:
 
 - **Windows:** `bun run native build --bundles nsis`. Para a pasta portátil, use `--no-bundle` e mantenha a DLL ao lado de `heard.exe`.

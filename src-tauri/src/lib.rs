@@ -1,4 +1,6 @@
 mod automix;
+#[cfg(heard_apple_playback_check)]
+mod apple_playback_check;
 mod discord;
 mod stream;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -24,9 +26,14 @@ pub fn run() {
             }
         });
 
+    #[cfg(heard_apple_playback_check)]
+    let builder = apple_playback_check::install(builder);
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            #[cfg(heard_apple_playback_check)]
+            apple_playback_check::apple_playback_sample,
             discord::discord_presence,
             discord::discord_status,
             window_fx::set_window_backdrop,
@@ -50,6 +57,8 @@ pub fn run() {
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            #[cfg(heard_apple_playback_check)]
+            apple_playback_check::apple_playback_sample,
             discord::discord_presence,
             discord::discord_status,
             automix::mix_plan,
