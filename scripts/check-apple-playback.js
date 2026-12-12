@@ -30,9 +30,12 @@ async function checkApplePlayback(source, report) {
 		input.dispatchEvent(new Event('input', { bubbles: true }));
 	}
 	async function log(result, start = null, rms = null) {
-		const audio = live()?.deck.audio;
+		const deck = live()?.deck;
+		const audio = deck?.audio;
 		await report({ stage, result, start, rms, end: audio?.currentTime || 0,
 			duration: Number.isFinite(audio?.duration) ? audio.duration : 0, ready: audio?.readyState ?? 0,
+			paused: audio?.paused ?? null, effects: deck?.effectsRunning ?? null,
+			buffered: audio?.buffered.length ? audio.buffered.end(audio.buffered.length - 1) : null,
 			decoded: audio?.webkitAudioDecodedByteCount ?? null, error: audio?.error?.code ?? null });
 	}
 
@@ -127,6 +130,7 @@ async function checkApplePlayback(source, report) {
 			return;
 		}
 		key = await select();
+		await log('ok');
 		stage = 'start';
 		await sound(.25, 30);
 		(await visible('.bar button[aria-label^="Abrir Tocando agora"]')).click();

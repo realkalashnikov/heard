@@ -15,7 +15,7 @@ from time import monotonic, sleep
 
 BUNDLE = 'io.github.realkalashnikov.heard.playbackcheck'
 TRACE = re.compile(r'heardstream-check \d+ (?:start probe=(?:true|false) method=(?:GET|HEAD|OPTIONS) range=(?:true|false)|end status=\d{3} reason=[a-z-]+)')
-STAGES = ['start', 'seek', 'pause', 'restore', 'resume', 'done']
+STAGES = ['select', 'start', 'seek', 'pause', 'restore', 'resume', 'done']
 
 
 def run(args, source, log):
@@ -27,18 +27,25 @@ def run(args, source, log):
     env[prefix + 'HEARD_CHECK_APPLE_SOURCE'] = source
     if source == 'search':
         env[prefix + 'HEARD_TRACE_RECORDING'] = 'c-sSVY8axz8'
-    command = [*simctl, 'launch', '--console', device, BUNDLE] if device else [args.executable]
+    if device:
+        container = subprocess.check_output([*simctl, 'get_app_container', device, BUNDLE, 'data'], text=True, timeout=20).strip()
+        log = Path(container, 'tmp', 'heard-playback-check.log')
+    command = [*simctl, 'launch', '--terminate-running-process', device, BUNDLE] if device else [args.executable]
     passed = False
     seen = []
     with log.open('wb') as output:
-        child = subprocess.Popen(command, stdout=output, stderr=output, env=env)
+        child = None
+        if device:
+            subprocess.run(command, capture_output=True, check=True, timeout=30, env=env)
+        else:
+            child = subprocess.Popen(command, stdout=output, stderr=output, env=env)
         try:
             with log.open(encoding='utf-8', errors='replace') as stream:
                 until = monotonic() + 170
                 while monotonic() < until:
                     line = stream.readline()
                     if not line:
-                        if child.poll() is not None:
+                        if child and child.poll() is not None:
                             break
                         sleep(.1)
                         continue
@@ -60,19 +67,19 @@ def run(args, source, log):
             if not passed:
                 print(f'{platform}: {source} incompleto; etapas aprovadas: {seen}', flush=True)
         finally:
-            if device:
-                subprocess.run([*simctl, 'terminate', device, BUNDLE], capture_output=True, timeout=15)
-            if child.poll() is None:
+            if child and child.poll() is None:
                 child.terminate()
-            try:
-                child.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
             if source == 'search':
                 for line in log.read_text(encoding='utf-8', errors='replace').splitlines():
                     if TRACE.fullmatch(line):
                         print(line, flush=True)
+            if device:
+                subprocess.run([*simctl, 'terminate', device, BUNDLE], capture_output=True, timeout=30)
     return passed
 
 

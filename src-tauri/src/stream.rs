@@ -381,6 +381,13 @@ fn cors_response(status: StatusCode, body: Vec<u8>) -> Response<Vec<u8>> {
 		.unwrap_or_else(|_| Response::new(Vec::new()))
 }
 
+#[cfg(debug_assertions)]
+fn trace_recording(line: String) {
+	#[cfg(all(heard_apple_playback_check, target_os = "ios"))]
+	crate::apple_playback_check::record(&line);
+	eprintln!("{line}");
+}
+
 pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 	// Only the explicitly selected recording in a debug build. No URLs, headers from
 	// the provider or account data. A probe can race the original media request.
@@ -393,7 +400,7 @@ pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response
 			let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
 			let probe = request.uri().query().unwrap_or("").split('&').any(|part| part == "heard-probe=1");
 			let range = request.headers().contains_key("range");
-			eprintln!("heardstream-check {seq} start probe={probe} method={} range={range}", request.method());
+			trace_recording(format!("heardstream-check {seq} start probe={probe} method={} range={range}", request.method()));
 			Some(seq)
 		} else {
 			None
@@ -403,7 +410,7 @@ pub(crate) async fn handle_stream_request(request: Request<Vec<u8>>) -> Response
 	#[cfg(debug_assertions)]
 	if let Some(seq) = trace {
 		let reason = response.headers().get("X-Heard-Stream-Error").and_then(|h| h.to_str().ok()).unwrap_or("none");
-		eprintln!("heardstream-check {seq} end status={} reason={reason}", response.status().as_u16());
+		trace_recording(format!("heardstream-check {seq} end status={} reason={reason}", response.status().as_u16()));
 	}
 	response
 }

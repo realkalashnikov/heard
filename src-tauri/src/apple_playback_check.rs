@@ -1,4 +1,4 @@
-//! Compiled only into the opted-in Apple debug packages. No control socket or file access.
+//! Compiled only into the opted-in Apple debug packages.
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -38,12 +38,36 @@ pub(crate) struct Sample {
     decoded: Option<u64>,
     ready: u8,
     error: Option<u8>,
+    paused: Option<bool>,
+    effects: Option<bool>,
+    buffered: Option<f64>,
+}
+
+// Tauri redirects iOS stdout/stderr to OSLog. The simulator runner reads only
+// these diagnostic records, from a fixed file in the test app's own sandbox.
+#[cfg(target_os = "ios")]
+pub(crate) fn record(line: &str) {
+    use std::{fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let path = PathBuf::from(home).join("tmp/heard-playback-check.log");
+    if let Ok(mut file) = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(path)
+    {
+        let _ = file.write_all(format!("{line}\n").as_bytes());
+    }
 }
 
 #[tauri::command]
 pub(crate) fn apple_playback_sample(sample: Sample) {
     // Fixed schema: no media URLs, session contents, raw samples or account identifiers.
     if let Ok(json) = serde_json::to_string(&sample) {
+        #[cfg(target_os = "ios")]
+        record(&format!("heard-apple-check {json}"));
         eprintln!("heard-apple-check {json}");
     }
 }

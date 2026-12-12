@@ -68,6 +68,8 @@ No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp
 
 **Áudio nos apps Apple:** no macOS, o [arquivo importado](docs/macos-arquivo-retomado.webp) tocou no início, após a régua e na retomada após recarga, com e sem SDK. Na [busca de **Que Tal**](docs/macos-busca-que-tal.webp), o provedor exigiu sessão antes de entregar o áudio. No simulador iOS, a [busca](docs/ios-busca-que-tal.webp) mostrou o aviso de indisponibilidade e o [arquivo](docs/ios-arquivo-carregando.webp) apareceu na Biblioteca; a reprodução não foi confirmada. [Medições e execuções](docs/estado.md#teste-de-áudio-nos-apps-apple).
 
+No teste de diagnóstico do iOS, a seleção da faixa, o salto e a retomada são medidos no próprio app. O [registro da verificação](docs/estado.md#teste-de-áudio-nos-apps-apple) distingue o que chegou ao player do que produziu sinal.
+
 Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que contém `include/discordpp.h` do SDK oficial. Deixe a variável vazia para compilar só o player e as demais integrações. Use `bun run native` para que o instalador inclua a biblioteca da plataforma:
 
 - **Windows:** `bun run native build --bundles nsis`. Para a pasta portátil, use `--no-bundle` e mantenha a DLL ao lado de `heard.exe`.
