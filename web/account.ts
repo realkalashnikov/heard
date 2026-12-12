@@ -116,6 +116,12 @@ export function useHeardAccount() {
 		return () => { window.removeEventListener('focus', resume); document.removeEventListener('visibilitychange', resume); };
 	}, [appGrant, session, finish]);
 
+	async function openGrant(grant: AccountGrant) {
+		const opened = await openExternalUrl(grant.url);
+		if (!opened && pending()?.state === grant.state) setNotice('Não foi possível abrir o navegador. Verifique o navegador padrão e tente novamente.');
+		return opened;
+	}
+
 	async function login() {
 		if (working.current || readSession()) return;
 		working.current = true;
@@ -124,8 +130,10 @@ export function useHeardAccount() {
 		try {
 			const grant = await accountGrant();
 			sessionStorage.setItem(grantKey, JSON.stringify(grant));
-			if (isTauri()) { setAppGrant(grant); await openExternalUrl(grant.url); }
-			else location.assign(grant.url);
+			if (isTauri()) {
+				if (await openGrant(grant)) setAppGrant(grant);
+				else sessionStorage.removeItem(grantKey);
+			} else location.assign(grant.url);
 		} catch (error) { report(error, null); }
 		finally { working.current = false; setBusy(false); }
 	}
@@ -162,7 +170,8 @@ export function useHeardAccount() {
 	}
 
 	return { signedIn: Boolean(session), name: library?.name, favorites: library?.favorites ?? empty, busy, notice, login, logout, favorite,
-		reload: () => setRevision(n => n + 1), appUrl: appGrant?.url,
+		reload: () => setRevision(n => n + 1), awaitingBrowser: Boolean(appGrant),
+		reopen: () => { if (appGrant) void openGrant(appGrant); },
 		resume: () => { if (appGrant) void finish(appGrant, true); },
 		cancel: () => { sessionStorage.removeItem(grantKey); setAppGrant(null); setNotice('A entrada com Discord foi cancelada.'); } };
 }

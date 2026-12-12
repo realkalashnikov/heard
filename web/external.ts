@@ -6,7 +6,8 @@ export async function openExternalUrl(url: string): Promise<boolean> {
 			await invoke("open_external_url", { url });
 			return true;
 		} catch {
-			// Fallback to browser open if command fails
+			// A WebView can interpret window.open as a navigation of the player itself.
+			return false;
 		}
 	}
 	window.open(url, "_blank", "noopener,noreferrer");

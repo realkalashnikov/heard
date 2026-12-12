@@ -343,6 +343,12 @@ export function LastfmSettings({
 		};
 	}, [account, view, period, version]);
 
+	async function openLastfm(url: string) {
+		const opened = await openExternalUrl(url);
+		setMessage(opened ? "Navegador aberto. Autorize o Heard no Last.fm e clique em “Já autorizei”."
+			: "Não foi possível abrir o navegador. Verifique o navegador padrão e tente novamente.");
+	}
+
 	async function connect() {
 		setBusy(true);
 		setMessage("");
@@ -352,10 +358,7 @@ export function LastfmSettings({
 					action: "connect",
 				});
 				setGrant(nextGrant);
-				await openExternalUrl(nextGrant.url);
-				setMessage(
-					"Navegador aberto. Autorize o Heard no Last.fm e clique em “Já autorizei”.",
-				);
+				await openLastfm(nextGrant.url);
 			} else {
 				const nonce = crypto.randomUUID();
 				sessionStorage.setItem("heard:lastfm-grant", nonce);
@@ -513,7 +516,7 @@ export function LastfmSettings({
 							<button
 								type="button"
 								className="pill accent"
-								onClick={() => void openExternalUrl(grant.url)}
+								onClick={() => void openLastfm(grant.url)}
 							>
 								Abrir Last.fm no navegador
 							</button>

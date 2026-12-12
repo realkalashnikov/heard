@@ -1,5 +1,11 @@
 # Estado da entrega · 12/12/2026
 
+## Conta Heard no Android
+
+No APK anterior (`4b79ea0`), **Entrar com Discord** iniciava o pedido `identify` com PKCE, mas `window.open` trocava a página do próprio player por `discord.com/login`. No APK ARM64 corrigido, sem Social SDK e sem o app Discord instalado, tanto [Entrar com Discord](android-conta-visitante.webp) quanto **Abrir Discord no navegador** puseram o Chrome em primeiro plano. A WebView permaneceu na origem do Heard. Ao voltar pelo Android, os [Ajustes](android-conta-retorno.webp) indicaram que a autorização estava pendente. **Já autorizei** consultou o backend publicado e **Cancelar** removeu o pedido sem criar uma sessão. As capturas são do cartão de conta da WebView no emulador API 36.
+
+Para repetir em um emulador de teste com um APK de depuração instalado e um navegador padrão: `python scripts/check-android-account.py --device SERIAL`. O teste não insere credenciais. O consentimento real, o retorno autenticado no app e a atividade vista por outra conta Discord seguem pendentes. O teste web de favoritas com Edge, Neon e duas identidades de teste também passou nesta alteração.
+
 ## Teste de áudio nos apps Apple
 
 **Pacotes ARM64 de `4b79ea0`.** No macOS, o [WAV da Biblioteca](macos-arquivo-retomado.webp) tocou no início, após a régua e na mesma ocorrência depois de pausar e recarregar. A WKWebView não informou a contagem de bytes decodificados; o sinal foi medido na saída do grafo do player. Na [busca da gravação](macos-busca-que-tal.webp), os dois GETs do elemento (`probe=false`) receberam `503 upstream-session-required` nos dois pacotes. O player informou erro de mídia `4`, sem duração. Os jobs reprovaram pela busca.

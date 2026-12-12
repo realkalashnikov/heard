@@ -133,8 +133,8 @@ function AccountSettings({ account }: { account: HeardAccount }) {
 			</div>
 		</> : <>
 			<p className="service-note">Ouça sem login. Entre com Discord para guardar as favoritas do catálogo e abri-las em outros dispositivos.</p>
-			{account.appUrl ? <div className="service-actions">
-				<a className="pill" href={account.appUrl} target="_blank" rel="noreferrer">Abrir Discord no navegador</a>
+			{account.awaitingBrowser ? <div className="service-actions">
+				<button type="button" className="pill" disabled={busy} onClick={account.reopen}>Abrir Discord no navegador</button>
 				<button type="button" className="pill accent" disabled={busy} onClick={account.resume}>Já autorizei</button>
 				<button type="button" className="text-link" onClick={account.cancel}>Cancelar</button>
 			</div> : <button type="button" className="pill accent" disabled={busy} onClick={account.login}>{busy ? "Conectando…" : "Entrar com Discord"}</button>}
