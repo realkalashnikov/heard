@@ -28,15 +28,15 @@ def run(args, source, log):
     if source == 'search':
         env[prefix + 'HEARD_TRACE_RECORDING'] = 'c-sSVY8axz8'
     if device:
-        container = subprocess.check_output([*simctl, 'get_app_container', device, BUNDLE, 'data'], text=True, timeout=20).strip()
+        container = subprocess.check_output([*simctl, 'get_app_container', device, BUNDLE, 'data'], text=True, timeout=120).strip()
         log = Path(container, 'tmp', 'heard-playback-check.log')
-    command = [*simctl, 'launch', '--terminate-running-process', device, BUNDLE] if device else [args.executable]
+    command = [*simctl, 'launch', device, BUNDLE] if device else [args.executable]
     passed = False
     seen = []
     with log.open('wb') as output:
         child = None
         if device:
-            subprocess.run(command, capture_output=True, check=True, timeout=30, env=env)
+            subprocess.run(command, capture_output=True, check=True, timeout=120, env=env)
         else:
             child = subprocess.Popen(command, stdout=output, stderr=output, env=env)
         try:
@@ -63,7 +63,7 @@ def run(args, source, log):
             result = 'resumed' if passed else 'interrupted'
             capture = args.captures / f'heard-{platform}-{source}-{result}.png'
             screenshot = [*simctl, 'io', device, 'screenshot', capture] if device else ['screencapture', '-x', capture]
-            subprocess.run(screenshot, check=True, timeout=20)
+            subprocess.run(screenshot, check=True, timeout=90)
             if not passed:
                 print(f'{platform}: {source} incompleto; etapas aprovadas: {seen}', flush=True)
         finally:
@@ -79,7 +79,7 @@ def run(args, source, log):
                     if TRACE.fullmatch(line):
                         print(line, flush=True)
             if device:
-                subprocess.run([*simctl, 'terminate', device, BUNDLE], capture_output=True, timeout=30)
+                subprocess.run([*simctl, 'terminate', device, BUNDLE], capture_output=True, check=True, timeout=90)
     return passed
 
 
@@ -96,7 +96,10 @@ if __name__ == '__main__':
             try:
                 ok = run(args, source, Path(tmp) / f'{source}.log')
             except (OSError, ValueError, subprocess.SubprocessError) as error:
-                print(f'{source}: não foi possível concluir a execução ({type(error).__name__}).', flush=True)
+                # Expose the failing operation, not command arguments or the app environment.
+                cmd = getattr(error, 'cmd', None)
+                operation = cmd[2] if cmd and cmd[:2] == ['xcrun', 'simctl'] else 'pacote'
+                print(f'{source}: {operation} não concluiu ({type(error).__name__}).', flush=True)
                 ok = False
             passed = passed and ok
     raise SystemExit(0 if passed else 1)

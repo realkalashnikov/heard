@@ -242,10 +242,12 @@ export function AudioDeck({
 		let wantsPlayback = hotDeck ? !audio.paused : restore?.playing ?? true;
 		let needsGesture = false;
 		let playAttempt = 0;
+		let playPending = false;
 
 		function tryPlay() {
 			if (!wantsPlayback || !active) return;
 			const attempt = ++playAttempt;
+			playPending = true;
 			if (
 				plan.current.transition !== "gapless" ||
 				latest.current.vocalLevel < 1
@@ -261,7 +263,10 @@ export function AudioDeck({
 				} else if (!(error instanceof DOMException && error.name === "AbortError")) {
 					onError();
 				}
-			});
+			}).finally(() => { if (attempt === playAttempt) playPending = false; });
+		}
+		function startIfRequested() {
+			if (wantsPlayback && !needsGesture && !playPending && audio.paused && !audio.ended && !audio.error) tryPlay();
 		}
 		const positionOf = () => deferredSeek ?? (Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
 		const persistNow = () => {
@@ -403,6 +408,7 @@ export function AudioDeck({
 			wantsPlayback: () => wantsPlayback && !audio.ended,
 			pause: () => {
 				++playAttempt;
+				playPending = false;
 				wantsPlayback = false;
 				needsGesture = false;
 				clearWait();
@@ -419,7 +425,7 @@ export function AudioDeck({
 				needsGesture = false;
 				persistNow();
 				emit("loading");
-				// A local file may not have a Blob URL yet. The ready handler will start it.
+				// Imports may still be resolving. The metadata handler starts the resolved source.
 				if (audio.src) tryPlay();
 			},
 			seek: (seconds) => {
@@ -456,7 +462,11 @@ export function AudioDeck({
 			loadSponsorSegments(latest.current.skipPromotions, latest.current.sponsorCategories);
 			refreshSegments();
 			if (!wantsPlayback || needsGesture) emit("paused");
-			else if (!ready || buffering) emit("loading");
+			else if (!ready || buffering) {
+				emit("loading");
+				// On iOS preloading may stop at metadata until play() asks for audio frames.
+				if (!ready && audio.readyState >= 1) startIfRequested();
+			}
 		};
 		const onCanPlay = () => {
 			if (audio.readyState < 3) return;
@@ -464,8 +474,8 @@ export function AudioDeck({
 			applySeek();
 			if (ready || audio.seeking) return;
 			ready = true;
-			if (wantsPlayback) tryPlay();
-			else emit("paused");
+			if (!wantsPlayback || needsGesture) emit("paused");
+			else startIfRequested();
 		};
 		const onPlaying = () => {
 			if (!wantsPlayback || audio.paused) return;
@@ -676,6 +686,7 @@ export function AudioDeck({
 			emit("paused");
 		} else if (!audio.paused && audio.readyState >= 3) onPlaying();
 		else if (audio.readyState >= 3) onCanPlay();
+		else if (audio.readyState >= 1) onLoadedMetadata();
 		else emit(wantsPlayback ? "loading" : "paused");
 		if (hotDeck) persistNow();
 
