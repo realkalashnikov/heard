@@ -29,6 +29,22 @@ Na repetição pela interface de acessibilidade da régua, medimos RMS **0,05094
 
 **Verificação publicada (`8cffb3d`).** Repetimos o clique com perfis novos no Edge, desta vez diretamente na [Vercel](que-tal-aviso-vercel.webp) e no [GitHub Pages](que-tal-aviso-pages.webp). Nos dois sites, o GET de **Que Tal** e o HEAD de diagnóstico retornaram `503 upstream-session-required`, sem bytes decodificados. O link de cada aviso entregou o instalador do GitHub com o SHA-256 conferido acima e manteve a ocorrência na aba original. [CI](https://github.com/realkalashnikov/heard/actions/runs/49630243939) · [deploy do Pages](https://github.com/realkalashnikov/heard/actions/runs/49630244114).
 
+## Playlist do Spotify no portátil para Windows
+
+O [ZIP público para Windows x64](https://github.com/realkalashnikov/heard/releases/tag/windows-mix-a625362) foi compilado da revisão `a625362`. Baixamos o ZIP sem autenticação, conferimos seu SHA-256 (`a46f0474b2621a071bc0547647d8037423022ccc41f36ebc21b8e5bd045d33e8`) e abrimos o `heard.exe` extraído com a DLL do Social SDK 1.11.24259. Em perfil WebView2 novo, o seletor de arquivos do Windows abriu o [JSON de exemplo](exemplo-playlist-spotify.json). Usamos **Buscar faixas → Salvar na Biblioteca → Tocar faixas encontradas**. As três ocorrências vieram do catálogo, sem login, arquivos de música ou Vite. Medimos os trechos abaixo na saída WASAPI:
+
+| Ocorrência ou ação | Posição na régua | RMS |
+| --- | ---: | ---: |
+| 1 · Que Tal | 1 → 4 s | 0,07006 |
+| 2 · Por Supuesto | 1 → 3 s | 0,03486 |
+| 3 · Que Tal | 2 → 4 s | 0,06542 |
+| Salto na terceira ocorrência | 93 → 95 s | 0,09039 |
+| Após reabrir o app e clicar em Reproduzir | 97 → 99 s | 0,09023 |
+
+A saída mediu `0,00000` antes de tocar, durante a pausa e ao reabrir. A terceira ocorrência voltou pausada em **96,291 s** e avançou até **99,529 s**. As duas ocorrências de **Que Tal** tinham o mesmo ID `c-sSVY8axz8` e chaves diferentes; a segunda música era `KPe9MU-bOf8`. [Captura da playlist salva](windows-spotify-exemplo.webp). A Mix pessoal do ouvinte ainda depende do JSON dele. A reprodução integral de 3:10 foi medida separadamente na beta.2.
+
+Para repetir com as dependências do [teste Windows](#que-tal-no-pacote-público-para-windows), execute `python scripts/check-windows-package.py --exe "CAMINHO/Heard/heard.exe" --spotify-example --captures capturas`. O teste usa o JSON de exemplo do repositório e um perfil descartável. Deixe os outros aplicativos em silêncio durante a medição.
+
 ## Conta Heard no Android
 
 No APK anterior (`4b79ea0`), **Entrar com Discord** iniciava o pedido `identify` com PKCE, mas `window.open` trocava a página do próprio player por `discord.com/login`. No APK ARM64 corrigido, sem Social SDK e sem o app Discord instalado, tanto [Entrar com Discord](android-conta-visitante.webp) quanto **Abrir Discord no navegador** puseram o Chrome em primeiro plano. A WebView permaneceu na origem do Heard. Ao voltar pelo Android, os [Ajustes](android-conta-retorno.webp) indicaram que a autorização estava pendente. **Já autorizei** consultou o backend publicado e **Cancelar** removeu o pedido sem criar uma sessão. As capturas são do cartão de conta da WebView no emulador API 36.

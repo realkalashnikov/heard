@@ -24,6 +24,8 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 **No navegador:** se o provedor pedir sessão na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) ou no [GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal), o aviso no Windows x64 oferece **Baixar Heard para Windows x64**. Depois de instalar, busque a faixa no app. Se você já tiver a gravação completa, **Usar meu arquivo desta faixa** permite continuar no navegador. Capturas do aviso: [Vercel](docs/que-tal-aviso-vercel.webp) · [Pages](docs/que-tal-aviso-pages.webp) · [janela estreita](docs/que-tal-aviso-windows-estreito.webp).
 
+**Ouvir uma playlist do Spotify no Windows:** [baixe o portátil com o importador (ZIP x64)](https://github.com/realkalashnikov/heard/releases/download/windows-mix-a625362/Heard-windows-x64-mix-a625362.zip), extraia a pasta inteira e abra `Heard/heard.exe`. Em **Spotify → Escolher arquivo JSON**, selecione o JSON de playlists dos seus **Dados da conta** ou o exemplo incluído no ZIP. Clique em **Buscar faixas → Tocar faixas encontradas**. No [teste do pacote publicado](docs/estado.md#playlist-do-spotify-no-portátil-para-windows), tocaram **Que Tal → Por Supuesto → Que Tal**; a última retomou em 1:36 depois de fechar e reabrir o app. [Ver a playlist salva](docs/windows-spotify-exemplo.webp).
+
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |
 | ![Tela de Ajustes limpa e direta](docs/ajustes.png) | ![Aplicativo Heard no Windows](docs/app-windows.png) |

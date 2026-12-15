@@ -18,6 +18,8 @@ Teste com uma música com duração e artista conhecidos: tocar deve atualizar *
 
 ## Spotify
 
+No Windows x64, o [portátil com o importador Spotify](https://github.com/realkalashnikov/heard/releases/tag/windows-mix-a625362) já inclui o JSON de exemplo. Extraia o ZIP e mantenha `heard.exe` e a DLL juntos. A beta.2 do instalador é anterior ao importador.
+
 1. Em [Spotify no Heard](https://realkalashnikov.github.io/heard/?tela=integracoes/spotify), abra o JSON de playlists do pacote **Dados da conta** e escolha a sua playlist. Para experimentar sem exportar seus dados, use o [JSON de exemplo com Que Tal e Por Supuesto](exemplo-playlist-spotify.json).
 2. Clique em **Buscar faixas**. Se você já importou sua cópia de uma gravação em **Biblioteca → Importar áudio**, o Heard usa o arquivo quando título, artista e álbum correspondem a uma única cópia. Para as demais, procura no catálogo. Uma falha de consulta aparece separada de uma faixa sem correspondência; as faixas encontradas continuam disponíveis.
 3. Use **Tocar faixas encontradas** ou **Salvar na Biblioteca**. A fila preserva a ordem, inclusive uma segunda ocorrência da mesma música. O JSON contém referências: a disponibilidade da gravação depende da fonte de áudio.

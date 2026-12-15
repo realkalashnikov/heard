@@ -16,8 +16,11 @@ from time import monotonic, sleep
 
 import numpy as np
 import pyaudiowpatch as pa
+import win32con
+import win32gui
 from playwright.sync_api import sync_playwright
 from pywinauto import Desktop
+from pywinauto.timings import wait_until, wait_until_passes
 
 
 TITLE = 'Tocar Que Tal, Marina Sena, Fleezus'
@@ -28,7 +31,7 @@ DURATION = 190.021
 @contextmanager
 def application(exe, profile):
     process = subprocess.Popen([exe], cwd=exe.parent, env={**os.environ, 'WEBVIEW2_USER_DATA_FOLDER': str(profile)})
-    window = Desktop(backend='uia').window(process=process.pid, title='Heard Music')
+    window = Desktop(backend='uia').window(process=process.pid, title='Heard Music', class_name='Tauri Window')
     try:
         window.wait('exists visible enabled', timeout=25)
         window.set_focus()
@@ -139,11 +142,11 @@ def search_result(window):
     return target
 
 
-def playing_sample(slider, meter, low, high):
+def playing_sample(slider, meter, low, high, duration=DURATION, tolerance=.02):
     deadline = monotonic() + 32
     while monotonic() < deadline:
         start = slider.value()
-        if low <= start < high and abs(slider.max_value() - DURATION) < .02:
+        if low <= start < high and abs(slider.max_value() - duration) < tolerance:
             rms = meter.rms()
             # O valor acessível da régua tem resolução de um segundo.
             sleep(.45)
@@ -153,7 +156,7 @@ def playing_sample(slider, meter, low, high):
                 return
         else:
             sleep(.15)
-    raise AssertionError(f'Sem progresso com sinal em {low}–{high} s; régua em {slider.value()} s.')
+    raise AssertionError(f'Sem progresso com sinal em {low}–{high} s; régua em {slider.value()}/{slider.max_value()} s.')
 
 
 def quiet(meter):
@@ -186,6 +189,7 @@ def saved_session(profile, snapshot):
                 const s = JSON.parse(localStorage.getItem('heard:session-playback'));
                 const track = s?.queue.find(item => item.key === s.key)?.track;
                 return s && {key:s.key, position:s.position, playing:s.playing, target:track?.id, source:track?.source,
+                    firstThree:s.queue.slice(0, 3).map(({key, track}) => ({key, id:track.id, source:track.source})),
                     previous:s.queue[s.queue.findIndex(item => item.key === s.key) - 1]?.track.id};
             }''')
         finally:
@@ -240,6 +244,91 @@ def verify(exe, root, meter, captures):
     assert after and after['key'] == before['key'] and after['target'] == TARGET and not after['playing']
     assert before['position'] < after['position'] < before['position'] + 15
     print(f"Mesma ocorrência confirmada; posição final {after['position']:.3f} s.", flush=True)
+
+
+def import_spotify_example(window):
+    link = control(window, 'Spotify', 'Hyperlink')
+    link.wait('visible enabled', timeout=25)
+    link.set_focus()
+    link.type_keys('{ENTER}')
+    picker = window.child_window(title_re='^Escolher arquivo JSON', control_type='Button', found_index=0)
+    picker.wait('visible enabled', timeout=15)
+    picker.set_focus()
+    picker.type_keys('{SPACE}')
+
+    # A janela Abrir pertence ao processo da WebView2; o proprietário é a janela deste Heard.
+    def find_dialog():
+        handle = win32gui.GetForegroundWindow()
+        if (handle and win32gui.GetClassName(handle) == '#32770' and
+                win32gui.GetAncestor(handle, win32con.GA_ROOTOWNER) == window.handle):
+            return handle
+        raise LookupError('Aguardando o seletor de arquivo do Heard.')
+
+    handle = wait_until_passes(12, .1, find_dialog, (LookupError,))
+    dialog = Desktop(backend='uia').window(handle=handle)
+    example = Path(__file__).resolve().parents[1] / 'docs/exemplo-playlist-spotify.json'
+    try:
+        dialog.child_window(auto_id='1148', control_type='Edit').set_edit_text(str(example.resolve(strict=True)))
+        dialog.child_window(auto_id='1', control_type='Button').invoke()
+        wait_until(12, .1, lambda: not win32gui.IsWindowVisible(handle))
+    finally:
+        if win32gui.IsWindowVisible(handle) and win32gui.GetAncestor(handle, win32con.GA_ROOTOWNER) == window.handle:
+            dialog.close()
+
+    find = control(window, 'Buscar faixas', 'Button')
+    find.wait('enabled visible', timeout=15)
+    find.invoke()
+    save = control(window, 'Salvar na Biblioteca', 'Button')
+    save.wait('enabled visible', timeout=45)
+    save.invoke()
+    control(window, 'Abrir playlist', 'Button').wait('enabled visible')
+
+
+def verify_spotify(exe, root, meter, captures):
+    profile = root / 'spotify'
+    with application(exe, profile) as window:
+        import_spotify_example(window)
+        bar = control(window, 'Player', 'Group')
+        slider = control(bar, 'Posição da faixa', 'Slider')
+        quiet(meter)
+        control(window, 'Tocar faixas encontradas', 'Button').invoke()
+        for i, (title, duration) in enumerate([('Que Tal', DURATION), ('Por Supuesto', 187), ('Que Tal', DURATION)]):
+            if i:
+                control(bar, 'Próxima faixa', 'Button').invoke()
+            control(bar, f'Abrir Tocando agora: {title}', 'Button').wait('visible', timeout=15)
+            print(f'Ocorrência {i+1}: {title}', flush=True)
+            playing_sample(slider, meter, 1, 25, duration, tolerance=1)
+        slider.set_value(93)
+        print('Régua na segunda ocorrência de Que Tal:', flush=True)
+        playing_sample(slider, meter, 93, 108)
+        control(bar, 'Pausar', 'Button').invoke()
+        control(bar, 'Reproduzir', 'Button').wait('enabled visible')
+        quiet(meter)
+        control(window, 'Abrir playlist', 'Button').invoke()
+        control(window, 'Tocar Por Supuesto, Marina Sena', 'Button').wait('visible')
+        capture(window, captures, 'windows-spotify-exemplo')
+
+    before = saved_session(profile, root / 'mix-antes')
+    queue = before['firstThree']
+    assert [item['id'] for item in queue] == [TARGET, 'KPe9MU-bOf8', TARGET]
+    assert len({item['key'] for item in queue}) == 3 and all(item['source'] == 'youtube' for item in queue)
+    assert before['key'] == queue[2]['key'] and not before['playing'] and 93 <= before['position'] < 108
+    with application(exe, profile) as window:
+        bar = control(window, 'Player', 'Group')
+        play = control(bar, 'Reproduzir', 'Button')
+        play.wait('enabled visible', timeout=25)
+        slider = control(bar, 'Posição da faixa', 'Slider')
+        assert abs(slider.value() - before['position']) < 1
+        quiet(meter)
+        play.invoke()
+        print(f"Retomada da terceira ocorrência, salva em {before['position']:.3f} s:", flush=True)
+        playing_sample(slider, meter, int(before['position']), before['position'] + 15)
+        control(bar, 'Pausar', 'Button').invoke()
+        play.wait('enabled visible')
+    after = saved_session(profile, root / 'mix-depois')
+    assert after['key'] == before['key'] and after['target'] == TARGET and not after['playing']
+    assert before['position'] < after['position'] < before['position'] + 15
+    print(f"Mesma ocorrência após reabrir; posição final {after['position']:.3f} s.", flush=True)
 
 
 def full_track_levels(bins, origin, last):
@@ -322,9 +411,14 @@ def verify_continuous(exe, root, meter, captures):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--exe', type=Path, required=True, help='heard.exe extraído ou instalado da beta.2.')
+    parser.add_argument('--exe', type=Path, required=True, help='heard.exe instalado ou extraído do pacote em teste.')
     parser.add_argument('--captures', type=Path, help='Pasta para as capturas da janela do Heard.')
-    parser.add_argument('--continuous', action='store_true', help='Ouvir do início ao fim, sem sobreposição nem salto.')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--continuous', dest='check', action='store_const', const=verify_continuous,
+                      help='Ouvir do início ao fim, sem sobreposição nem salto.')
+    mode.add_argument('--spotify-example', dest='check', action='store_const', const=verify_spotify,
+                      help='Testar o JSON de exemplo em uma versão com importador Spotify, pelo catálogo.')
+    parser.set_defaults(check=verify)
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     if args.captures:
@@ -332,5 +426,4 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='heard-windows-', ignore_cleanup_errors=True) as root, pa.PyAudio() as audio:
         meter = OutputMeter(audio)
         with meter.clock():
-            check = verify_continuous if args.continuous else verify
-            check(exe, Path(root), meter, args.captures)
+            args.check(exe, Path(root), meter, args.captures)
