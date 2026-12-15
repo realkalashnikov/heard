@@ -1,4 +1,4 @@
-# Estado da entrega · 12/12/2026
+# Estado da entrega · 15/12/2026
 
 ## Conta Heard no Android
 
@@ -7,6 +7,16 @@ No APK anterior (`4b79ea0`), **Entrar com Discord** iniciava o pedido `identify`
 Para repetir em um emulador de teste com um APK de depuração instalado e um navegador padrão: `python scripts/check-android-account.py --device SERIAL`. O teste não insere credenciais. O consentimento real, o retorno autenticado no app e a atividade vista por outra conta Discord seguem pendentes. O teste web de favoritas com Edge, Neon e duas identidades de teste também passou nesta alteração.
 
 ## Teste de áudio nos apps Apple
+
+**Verificação após a correção (`609f815`, sem SDK).** No [simulador iOS](https://github.com/realkalashnikov/heard/actions/runs/48974075104/job/150631318894), o WAV de 120 s da Biblioteca produziu sinal no início, após o salto e na [retomada da mesma ocorrência](ios-609f815-arquivo-retomado.webp). O teste recarregou o app pausado em 59,605 s e só então clicou em **Reproduzir**. Já na [busca de Que Tal](ios-609f815-busca.webp), os dois GETs de mídia com intervalo receberam `503 upstream-session-required`: duração zero e erro de mídia 4. A medição do WAV é da saída do grafo do player no simulador.
+
+| Pacote sem SDK · controle importado | RMS no início | Após a régua | Na retomada |
+| --- | ---: | ---: | ---: |
+| iOS · WAV (59,605 → 60,378 s na retomada) | 0,08704 | 0,08410 | 0,07418 |
+| [macOS · WAV](https://github.com/realkalashnikov/heard/actions/runs/48974075104/job/150631318861) | 0,08861 | 0,08536 | 0,06651 |
+| [Linux · FLAC em saída direta, monitor PulseAudio](https://github.com/realkalashnikov/heard/actions/runs/48974075104/job/150631318656) | 0,06629 | 0,06632 | 0,06633 |
+
+Os três jobs reprovaram pela **busca da gravação**. O mesmo clique em perfil limpo no Edge em 15/12, na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) e no [Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal), devolveu `503 upstream-session-required` no GET original e zero bytes decodificados. A [matriz com SDK desta revisão](https://github.com/realkalashnikov/heard/actions/runs/48974075042) parou antes da compilação: o download privado do SDK devolveu `404`.
 
 **Primeira medição do simulador iOS (`62b71c1`).** No [pacote com SDK](https://github.com/realkalashnikov/heard/actions/runs/48968586666/job/150613957659), a [busca de Que Tal](ios-busca-sessao.webp) selecionou a gravação e os dois GETs originais receberam `503 upstream-session-required`; erro 4 antes da duração. O [WAV da Biblioteca](ios-metadados-arquivo.webp) carregou a duração de 120 s, mas ficou 45 s pausado em zero, sem intervalo em buffer (`readyState=1`). Não chegou à régua. No [pacote sem SDK](https://github.com/realkalashnikov/heard/actions/runs/48968586591/job/150613956739), os comandos do simulador expiraram sem amostras.
 
