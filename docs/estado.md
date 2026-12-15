@@ -1,5 +1,22 @@
 # Estado da entrega · 15/12/2026
 
+## Que Tal no pacote público para Windows
+
+No [Heard beta.2 para Windows x64](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2), **Buscar → que tal → Tocar Que Tal, Marina Sena, Fleezus** reproduziu a gravação de **190,021 s** pelo catálogo em um perfil WebView2 novo. O teste executou o `heard.exe` e a DLL extraídos do instalador público; não usou Vite, login, arquivo de música nem uma compilação de depuração. SHA-256 do [instalador](https://github.com/realkalashnikov/heard/releases/download/v0.1.0-beta.2/Heard_0.1.0-beta.2_x64-setup.exe): `bba93bb075aa129f979a984619d2e52e94cde45cd2df97419f21adaa59ea9706`.
+
+| Etapa | Posição no player | RMS na saída do Windows (WASAPI) |
+| --- | ---: | ---: |
+| Antes do clique | — | 0,00000 |
+| [Início](windows-beta2-inicio.webp) | 1 → 2 s | 0,12427 |
+| Após a régua | 93 → 94 s | 0,19338 |
+| [Pausa](windows-beta2-pausa.webp) | 94,512 s salvos | 0,00000 |
+| Depois de reabrir o app e recarregar a WebView com F5 | 94,512 s, ainda pausado | 0,00000 |
+| [Após clicar em Reproduzir](windows-beta2-retomada.webp) | 95 → 96 s | 0,22670 |
+
+O teste comparou a chave da ocorrência e o ID de catálogo `c-sSVY8axz8` antes e depois da retomada; a posição final salva foi **96,192 s**. A régua expõe segundos inteiros à automação da interface. A medição usa o dispositivo de saída do Windows com as outras fontes em silêncio e descarta as amostras. Essa alternativa usa a conexão do ouvinte; nos dois sites públicos o GET de áudio continua recebendo `503`. A beta.2 antecede as integrações de conta e os testes de Atmos atuais.
+
+**Repetir no Windows:** com Edge, uma saída de áudio padrão e a área de trabalho livre, instale as dependências de teste (`python -m pip install pywinauto PyAudioWPatch numpy Pillow playwright`). Execute `python scripts/check-windows-package.py --exe "CAMINHO/DO/heard.exe" --captures capturas` com o executável da [beta.2](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) e sua DLL na mesma pasta. O perfil de teste é descartável; a leitura da preferência da fila usa uma cópia offline somente após o encerramento do app.
+
 ## Conta Heard no Android
 
 No APK anterior (`4b79ea0`), **Entrar com Discord** iniciava o pedido `identify` com PKCE, mas `window.open` trocava a página do próprio player por `discord.com/login`. No APK ARM64 corrigido, sem Social SDK e sem o app Discord instalado, tanto [Entrar com Discord](android-conta-visitante.webp) quanto **Abrir Discord no navegador** puseram o Chrome em primeiro plano. A WebView permaneceu na origem do Heard. Ao voltar pelo Android, os [Ajustes](android-conta-retorno.webp) indicaram que a autorização estava pendente. **Já autorizei** consultou o backend publicado e **Cancelar** removeu o pedido sem criar uma sessão. As capturas são do cartão de conta da WebView no emulador API 36.

@@ -4,11 +4,12 @@
 
 | Fonte | Resultado para esta faixa |
 | --- | --- |
-| [YouTube Music](https://music.youtube.com/watch?v=c-sSVY8axz8) | Opus integral tocou no player do Heard em Vite, Windows e Android. A Vercel recebeu `LOGIN_REQUIRED`. Vídeo é escolha manual. |
+| [YouTube Music](https://music.youtube.com/watch?v=c-sSVY8axz8) | A gravação tocou no [pacote público para Windows x64](estado.md#que-tal-no-pacote-público-para-windows), em Vite e no app de teste para Android. Na Vercel, o provedor exigiu sessão. Vídeo é escolha manual. |
 | [TIDAL](https://tidal.com/track/289887156) | O catálogo público confirma os dois artistas e o mesmo ISRC. O player incorporado oferece login para reprodução integral. |
 | [Apple Music](https://music.apple.com/br/song/que-tal/1683025984) | A ficha identifica os dois artistas. O selo de Atmos encontrado pertence ao **álbum** e não identifica a mixagem da faixa. O [MusicKit](https://developer.apple.com/musickit/) requer credenciais de desenvolvedor e autorização de um assinante para reprodução integral. |
 | [Deezer](https://api.deezer.com/track/2243385947) | Mesma gravação e ISRC; a API pública fornece prévia. |
 | [Audiomack](https://audiomack.com/marina-sena/song/que-tal) | Gravação publicada pela artista. O serviço informou que o titular não a disponibilizou na região do teste. |
+| [SoundCloud](https://soundcloud.com/marinasena-music/que-tal) | O player oficial identificou `BCMA52300010` e 190,041 s, informou indisponibilidade no país do teste e permaneceu em 0:00. |
 | [Spotify](https://open.spotify.com/album/13TC44Gy2ClqvvwxGOQ6pr) e [Amazon Music](https://music.amazon.com.br/albums/B0C2SLSV3N) | Constam no lançamento oficial; nenhum dos dois foi validado como fonte integral dentro do Heard. |
 
 ## Fornecer uma edição integral para a busca
