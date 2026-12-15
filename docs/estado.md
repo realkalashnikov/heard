@@ -4,6 +4,12 @@
 
 No [Heard beta.2 para Windows x64](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2), **Buscar → que tal → Tocar Que Tal, Marina Sena, Fleezus** reproduziu a gravação de **190,021 s** pelo catálogo em um perfil WebView2 novo. O teste executou o `heard.exe` e a DLL extraídos do instalador público; não usou Vite, login, arquivo de música nem uma compilação de depuração. SHA-256 do [instalador](https://github.com/realkalashnikov/heard/releases/download/v0.1.0-beta.2/Heard_0.1.0-beta.2_x64-setup.exe): `bba93bb075aa129f979a984619d2e52e94cde45cd2df97419f21adaa59ea9706`.
 
+**Do início ao fim.** Com **Transição → Sem intervalo** e **SponsorBlock** desligado, clicamos em **Reproduzir** e deixamos a faixa tocar. A régua chegou a **190 s** acompanhando o tempo real. Das **379** janelas de cerca de meio segundo medidas na saída WASAPI, **377** tiveram RMS acima de `0,001`; entre 3:03 e o fim, o maior RMS foi **0,34435**. O controle antes do clique deu `0,00000`. [Captura do player a 3:06](windows-beta2-fim.webp). Em uma tentativa anterior, a régua deixou de acompanhar a gravação em **1:28**; não identificamos a causa dessa interrupção.
+
+Repetimos em outro perfil, desta vez esperando o fim natural do transporte. A régua voltou a **190 s**, com sinal em **376 de 379** janelas e RMS máximo de **0,17294** a partir de 3:03. O monitor não perdeu amostras nas duas execuções aprovadas.
+
+**Salto, pausa e retomada.** Em outra execução, usamos a régua e fechamos e reabrimos o app:
+
 | Etapa | Posição no player | RMS na saída do Windows (WASAPI) |
 | --- | ---: | ---: |
 | Antes do clique | — | 0,00000 |
@@ -15,7 +21,9 @@ No [Heard beta.2 para Windows x64](https://github.com/realkalashnikov/heard/rele
 
 O teste comparou a chave da ocorrência e o ID de catálogo `c-sSVY8axz8` antes e depois da retomada; a posição final salva foi **96,192 s**. A régua expõe segundos inteiros à automação da interface. A medição usa o dispositivo de saída do Windows com as outras fontes em silêncio e descarta as amostras. Essa alternativa usa a conexão do ouvinte; nos dois sites públicos o GET de áudio continua recebendo `503`. A beta.2 antecede as integrações de conta e os testes de Atmos atuais.
 
-**Repetir no Windows:** com Edge, uma saída de áudio padrão e a área de trabalho livre, instale as dependências de teste (`python -m pip install pywinauto PyAudioWPatch numpy Pillow playwright`). Execute `python scripts/check-windows-package.py --exe "CAMINHO/DO/heard.exe" --captures capturas` com o executável da [beta.2](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) e sua DLL na mesma pasta. O perfil de teste é descartável; a leitura da preferência da fila usa uma cópia offline somente após o encerramento do app.
+Na repetição pela interface de acessibilidade da régua, medimos RMS **0,05094** no início, **0,08980** após o salto e **0,09875** ao retomar. A mesma ocorrência voltou pausada em **94,216 s** após fechar, reabrir e recarregar, e avançou até **95,507 s**. A saída mediu `0,00000` antes do clique e nas duas verificações de pausa.
+
+**Repetir no Windows:** com Edge, uma saída de áudio padrão e a área de trabalho livre, instale as dependências de teste (`python -m pip install pywinauto PyAudioWPatch numpy Pillow playwright`). Execute `python scripts/check-windows-package.py --exe "CAMINHO/DO/heard.exe" --captures capturas` com o executável da [beta.2](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.2) e sua DLL na mesma pasta. Esse comando cobre salto e retomada. Para medir a reprodução seguida, repita com `--continuous`; reserve quatro minutos e mantenha os outros apps em silêncio. O perfil de teste é descartável; a leitura da preferência da fila usa uma cópia offline somente após o encerramento do app.
 
 **Do aviso ao instalador.** O aviso da busca oferece o pacote verificado quando o navegador indica Windows de 64 bits e o servidor confirma que o provedor exigiu sessão. O download é manual e mantém a página e a ocorrência da busca abertas. No Edge com a interface local e o **backend de produção**, o clique na faixa recebeu `503` no GET e na confirmação por HEAD. Pelo teclado, **Baixar Heard para Windows x64** entregou o instalador com o mesmo SHA-256 acima. O aviso coube em [1280 px](que-tal-aviso-windows.webp) e [390 px](que-tal-aviso-windows-estreito.webp); no perfil Android emulado, a busca ofereceu o arquivo pessoal sem oferecer um `.exe`. No controle com o backend local, a faixa tocou com RMS 0,16633 / 0,24085 / 0,26700. O aviso oferece uma alternativa para ouvir; a Vercel ainda não serve a gravação.
 
