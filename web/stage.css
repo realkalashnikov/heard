@@ -1704,7 +1704,12 @@ button.lyric-line:is(:hover, :focus-visible):not(.sung) {
 	font-weight: 600;
 }
 
-.toast[data-error="true"] { border-radius: 18px; padding: 14px 18px; }
+.toast[data-error="true"] {
+	border-radius: 18px;
+	padding: 14px 18px;
+	background: var(--paper);
+}
+.toast .pill.accent { background: var(--accent); }
 .toast:where([data-error="true"]) > output { flex-basis: 100%; }
 .official-player {
 	position: fixed;

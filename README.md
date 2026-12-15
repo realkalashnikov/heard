@@ -22,7 +22,7 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 **Ouvir Que Tal sem login no Windows:** [baixe o Heard para Windows x64 (beta.2)](https://github.com/realkalashnikov/heard/releases/download/v0.1.0-beta.2/Heard_0.1.0-beta.2_x64-setup.exe), abra **Buscar**, digite `que tal` e toque no resultado **Que Tal — Marina Sena, Fleezus**. Esse pacote tocou a gravação de 3:10 no início, após a régua e na mesma ocorrência depois de fechar, reabrir e recarregar. Não precisa de arquivo próprio nem de servidor local. [Capturas e medição na saída do Windows](docs/estado.md#que-tal-no-pacote-público-para-windows).
 
-**No navegador:** a busca na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) e no [GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) ainda encontra uma exigência de sessão do provedor. Se você tiver a gravação completa, **Usar meu arquivo desta faixa** vincula o resultado ao arquivo neste dispositivo.
+**No navegador:** se o provedor pedir sessão na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) ou no [GitHub Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal), o [aviso no Windows x64](docs/que-tal-aviso-windows.webp) oferece **Baixar Heard para Windows x64**. Depois de instalar, busque a faixa no app. Se você já tiver a gravação completa, **Usar meu arquivo desta faixa** permite continuar no navegador. [Aviso em janela estreita](docs/que-tal-aviso-windows-estreito.webp).
 
 | Ajustes minimalistas | Aplicativo nativo Windows |
 | --- | --- |

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { streamNeedsSession } from "./stream-failure";
+import { directStreamFailure, streamNeedsSession, streamSessionFailure, windowsDownloadForStreamError } from "./stream-failure";
 
 test("only a confirmed server session challenge identifies the reason for the audio error", async () => {
 	const signal = new AbortController().signal;
@@ -18,4 +18,15 @@ test("only a confirmed server session challenge identifies the reason for the au
 		expect(result).toBe(expected);
 	}
 	expect(await streamNeedsSession(url, signal, () => Promise.reject(new TypeError("offline")))).toBe(false);
+});
+
+test("the download offered for a confirmed session error is the tested Windows x64 package", () => {
+	const agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+	const download = windowsDownloadForStreamError(streamSessionFailure, agent);
+	expect(download).toBe("https://github.com/realkalashnikov/heard/releases/download/v0.1.0-beta.2/Heard_0.1.0-beta.2_x64-setup.exe");
+	expect(windowsDownloadForStreamError(streamSessionFailure, "Windows NT 10.0; WOW64")).toBe(download);
+	expect(windowsDownloadForStreamError(directStreamFailure, agent)).toBeNull();
+	for (const other of ["Windows NT 10.0; Win32", "Linux x86_64", "Macintosh; Intel Mac OS X", "Linux; Android 15"]) {
+		expect(windowsDownloadForStreamError(streamSessionFailure, other)).toBeNull();
+	}
 });

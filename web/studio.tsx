@@ -55,6 +55,7 @@ import { useHeardAccount } from "./account";
 import { useMediaSession } from "./media-session";
 import { backend, useCatalog } from "./music";
 import { AudioDeck, useQueue } from "./playback";
+import { windowsDownloadForStreamError } from "./stream-failure";
 import { useDiscord } from "./presence";
 import { useJam } from "./jam";
 import { fm } from "./scrobbles";
@@ -619,6 +620,8 @@ export function Studio() {
 			? player.state.message
 			: "";
 	const toastText = notice || activeError;
+	const windowsDownload = !notice && !isTauri() && track?.source === "youtube"
+		? windowsDownloadForStreamError(activeError, navigator.userAgent) : null;
 
 	useEffect(() => {
 		if (!desktopWindow) return;
@@ -968,10 +971,13 @@ export function Studio() {
 				</div>
 			) : toastText && (
 				<div className="toast" data-error={Boolean(!notice && activeError)}>
-					<output>{toastText}</output>
+					<output>{toastText}{windowsDownload && " No app, busque a faixa de novo."}</output>
 					{!notice && activeError && track?.source === "youtube" && (
 						<>
-						<button type="button" className="pill accent" onClick={chooseRecording}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>
+						{windowsDownload && (
+							<a className="pill accent" href={windowsDownload} target="_blank" rel="noreferrer">Baixar Heard para Windows x64</a>
+						)}
+						<button type="button" className={windowsDownload ? "pill" : "pill accent"} onClick={chooseRecording}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>
 						{linkedFile && <button type="button" className="text-link" onClick={returnToStream}>Voltar ao streaming</button>}
 						{!isTauri() && <button type="button" className="text-link" onClick={player.openOfficial}>Abrir vídeo do YouTube</button>}
 						<a
