@@ -70,7 +70,7 @@ No [Windows](docs/que-tal-windows.webp) e no [Android](docs/que-tal-android.webp
 
 **Áudio no Linux:** com **Automix** selecionado, o Heard recuperou automaticamente a saída de um FLAC importado nos DEBs com e sem SDK. O arquivo tocou [depois do salto pela régua](docs/linux-deb-saida-direta-regua.webp) e [retomou na mesma ocorrência após recarga](docs/linux-deb-saida-direta-retomada.webp), com sinal medido nas duas versões. Na [busca de **Que Tal**](docs/linux-deb-busca-2465d7a.webp), o servidor retornou `503` antes de fornecer o áudio. [Medições no DEB](docs/estado.md#áudio-no-deb--2465d7a).
 
-**Áudio nos apps Apple:** no simulador iOS sem SDK, o [WAV da Biblioteca](docs/ios-609f815-arquivo-retomado.webp) tocou, avançou pela régua e retomou de 0:59 na mesma ocorrência após a recarga. A [busca de **Que Tal** no mesmo app](docs/ios-609f815-busca.webp) parou antes de receber áudio. No macOS, o [arquivo importado](docs/macos-arquivo-retomado.webp) também tocou nos três trechos, com e sem SDK. [Medições por plataforma](docs/estado.md#teste-de-áudio-nos-apps-apple).
+**Áudio nos apps Apple:** nos testes com e sem o SDK, o WAV da Biblioteca tocou no [simulador iOS](docs/ios-sdk-a625362-retomada.webp) e no [macOS](docs/macos-sdk-a625362-retomada.webp), inclusive após usar a régua e voltar à mesma ocorrência depois da recarga. A [busca de **Que Tal** no simulador com SDK](docs/ios-sdk-a625362-busca.webp) parou antes de receber áudio. [Medições por plataforma](docs/estado.md#teste-de-áudio-nos-apps-apple).
 
 Se o sistema carregar apenas a duração, o player já pede o áudio da faixa que você escolheu tocar. Recarregar uma faixa pausada mantém a pausa. [Retomada no teste de pré-carga do Edge](docs/audio-metadados-retomada-edge.webp).
 
