@@ -37,6 +37,8 @@ Para repetir em um emulador de teste com um APK de depuração instalado e um na
 
 ## Teste de áudio nos apps Apple
 
+**Fonte do SDK restaurada.** O [ZIP C++ 1.11.24259 do portal oficial](discord-sdk-1.11.24259.webp) tem SHA-256 `5a42c7b0f8b192ad7ddc470c3fae4d206f12c726c1e4012cab2eb56836f02306`. Duas execuções do [empacotador](../scripts/pack-native-sdk.py) produziram o mesmo TAR privado de **57.077.760 bytes**, com a licença, as bibliotecas Linux/macOS e as fatias iOS para aparelho e simulador. Na leitura do Blob, GET sem assinatura devolveu `403`; o GET autorizado entregou o TAR inteiro com o SHA-256 esperado pela matriz. [Como renovar a URL de teste](presenca-e-controles.md#repetir-a-matriz-nativa).
+
 **Verificação após a correção (`609f815`, sem SDK).** No [simulador iOS](https://github.com/realkalashnikov/heard/actions/runs/48974075104/job/150631318894), o WAV de 120 s da Biblioteca produziu sinal no início, após o salto e na [retomada da mesma ocorrência](ios-609f815-arquivo-retomado.webp). O teste recarregou o app pausado em 59,605 s e só então clicou em **Reproduzir**. Já na [busca de Que Tal](ios-609f815-busca.webp), os dois GETs de mídia com intervalo receberam `503 upstream-session-required`: duração zero e erro de mídia 4. A medição do WAV é da saída do grafo do player no simulador.
 
 | Pacote sem SDK · controle importado | RMS no início | Após a régua | Na retomada |

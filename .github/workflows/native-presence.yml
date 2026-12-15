@@ -63,11 +63,11 @@ jobs:
           SDK_URL: ${{ secrets.HEARD_NATIVE_SMOKE_SDK_URL }}
         run: |
           : "${SDK_URL:?Configure a private, time-limited GET URL for this run}"
-          archive="$RUNNER_TEMP/native-sdk.tgz"
+          archive="$RUNNER_TEMP/native-sdk.tar"
           curl --fail --silent --show-error --proto '=https' --output "$archive" "$SDK_URL"
-          echo "ef18ee055091450e65e580e22024ec38eebefd3bb8f62cc34603bab9e0a88fdf  $archive" | shasum -a 256 --check
+          echo "acab8ed4d9e81be939af328fa718b73c453c863c0d328799457d6bc1d487d240  $archive" | shasum -a 256 --check
           mkdir "$RUNNER_TEMP/social-sdk"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/social-sdk"
+          tar -xf "$archive" -C "$RUNNER_TEMP/social-sdk"
           echo "DISCORD_SOCIAL_SDK_ROOT=$RUNNER_TEMP/social-sdk" >> "$GITHUB_ENV"
       - name: Build and open the packaged application
         env:

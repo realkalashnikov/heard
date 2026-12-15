@@ -24,6 +24,21 @@ O refresh token é salvo no Cofre do Windows ou em arquivo privado de dados do a
 
 **Verificar no app:** abra **Discord → Conectar Discord**, autorize no navegador e volte ao Heard. Com **Ouvindo música** ativo, toque a faixa pela busca. A tela de integração distingue **Conectado** de **Atividade aceita pelo Discord**; **Enviar novamente** repete a última publicação rejeitada. Em outra conta, confira o título e os artistas no perfil do ouvinte. Para testar Last.fm, pause a faixa, ative **Explorando o Last.fm** e abra essa seção. No Android ARM64 sem Discord instalado, o Chrome ficou em primeiro plano ao conectar; o endereço de retorno está registrado para o Heard. O consentimento e o retorno com uma conta real seguem pendentes.
 
+### Repetir a matriz nativa
+
+O workflow [Native player and Discord SDK](https://github.com/realkalashnikov/heard/actions/workflows/native-presence.yml) abre os pacotes Linux, macOS e iOS. Marque **linux_playback** e **apple_playback** para medir a busca de **Que Tal** e depois um arquivo de controle da Biblioteca. Com **sdk** desmarcado, o workflow dispensa o arquivo privado.
+
+Com **sdk** marcado, o segredo `HEARD_NATIVE_SMOKE_SDK_URL` precisa conter uma URL HTTPS de leitura temporária. O arquivo privado da matriz tem as bibliotecas dos três sistemas; o arquivo do servidor de presença web contém somente a de Linux. Para renovar a URL do objeto existente, em um terminal autenticado com acesso ao Blob privado do projeto e ao repositório:
+
+```bash
+set -o pipefail
+vercel blob presign sdk/native-smoke/1.11.24259-acab8ed4d9e8.tar --operation get --access private --valid-for 2h --json |
+  jq -er .presignedUrl | gh secret set HEARD_NATIVE_SMOKE_SDK_URL --repo realkalashnikov/heard
+gh workflow run native-presence.yml --ref main -f sdk=true -f linux_playback=true -f apple_playback=true
+```
+
+Se for preciso recriar o objeto, baixe o [ZIP C++ oficial **1.11.24259**](https://discord.com/developers/applications/1576246594586804347/social-sdk/downloads) e rode `python scripts/pack-native-sdk.py CAMINHO/DiscordSocialSdk-1.11.24259.zip CAMINHO/PRIVADO/native-sdk.tar` (Python 3.11 ou superior). O script confere o SHA-256 do ZIP e inclui os headers, a licença e as bibliotecas de release usadas nesses testes. Guarde o TAR em armazenamento privado. Seu SHA-256 deve coincidir com o do workflow, `acab8ed4d9e81be939af328fa718b73c453c863c0d328799457d6bc1d487d240`.
+
 ## Controles do sistema
 
 O player informa faixa, estado e posição via Media Session do navegador/WebView. Os botões de reprodução, anterior/próxima e busca dependem do suporte do sistema operacional e do host. No Android, controle com o app em primeiro plano; serviço de reprodução em segundo plano e validação em aparelho ainda não fazem parte deste build.

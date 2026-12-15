@@ -81,6 +81,6 @@ Para incluir a presença, aponte `DISCORD_SOCIAL_SDK_ROOT` para o diretório que
 - **Android ARM64:** `bun run native android build --apk --target aarch64 --ci` com SDK/NDK Android configurados.
 - **macOS:** `bun run native build --bundles app` em um Mac. Para **iOS**, use Xcode em um Mac Apple Silicon: `bun run native ios init` e `bun run native ios build`. São alvos preparados no código; consulte os resultados por plataforma antes de distribuir.
 
-Veja [como conectar e verificar a presença](docs/presenca-e-controles.md) e a configuração em `.env.example`.
+Veja [como conectar e verificar a presença](docs/presenca-e-controles.md). Para testar os pacotes Linux, macOS e iOS, a [matriz com e sem o Social SDK](docs/presenca-e-controles.md#repetir-a-matriz-nativa) usa a [versão 1.11.24259 do portal do Discord](docs/discord-sdk-1.11.24259.webp).
 
 Licença: **GPL-3.0-only**. Sem telemetria.
