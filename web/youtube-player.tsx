@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
 import type { Transport, TransportEvent } from "./playback";
-import { YouTubeWindow } from "./youtube-window";
+import { type VideoLayout, YouTubeWindow } from "./youtube-window";
 
 type Api = { Player: typeof YT.Player };
 const sdk = window as Window & { YT?: Api; onYouTubeIframeAPIReady?: () => void };
@@ -48,6 +48,7 @@ function providerError(code: number) {
 
 type Props = {
 	track: Entry;
+	layout: VideoLayout;
 	start: { key: string; position: number; playing: boolean };
 	volume: number;
 	controls: React.RefObject<Transport | null>;
@@ -57,7 +58,7 @@ type Props = {
 };
 
 /** The official player remains visible and owns the transport for this occurrence. */
-export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave, onClose }: Props) {
+export function YouTubePlayer({ track, layout, start, volume, controls, onEvent, onSave, onClose }: Props) {
 	const host = useRef<HTMLDivElement>(null);
 	const latest = useRef({ volume, onEvent, onSave });
 	latest.current = { volume, onEvent, onSave };
@@ -261,7 +262,7 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		};
 	}, [controls, start, track, retry, retryManually]);
 
-	return <YouTubeWindow title={track.title} onClose={onClose}>
+	return <YouTubeWindow title={track.title} layout={layout} onClose={onClose}>
 		<div ref={host} className="official-video" />
 		{message && <footer>
 			<output>{message}</output>

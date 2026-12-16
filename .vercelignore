@@ -2,7 +2,10 @@
 .github/
 docs/
 .local-artifacts/
-src-tauri/
+src-tauri/*
+!src-tauri/icons/
+src-tauri/icons/*
+!src-tauri/icons/32x32.png
 .env*
 *.keystore
 *.jks

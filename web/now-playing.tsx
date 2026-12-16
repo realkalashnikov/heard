@@ -18,13 +18,12 @@ import { type ArtworkTheme, StageBackdrop } from "./artwork";
 import type { SpatialOutput } from './atmos';
 import { openExternalUrl } from "./external";
 import { Lyrics } from "./lyrics";
-import { MixArtwork, MixBadge } from "./mix-visual";
+import { MixArtwork } from "./mix-visual";
 import type { ActiveMix, QueueItem } from "./playback";
 import type { MainPage, Route } from "./routes";
 import { SeekSlider } from "./seek-slider";
 import { StageChrome } from "./stage-chrome";
 import { TrackCredits } from "./track-credits";
-import type { Transition } from "./transition";
 import { TransportGlyph } from "./transport-glyph";
 
 type NowPlayingProps = {
@@ -49,7 +48,6 @@ type NowPlayingProps = {
 	linkedFile: boolean;
 	onChooseFile: () => void;
 	onUnlinkFile: () => void;
-	transition: Transition;
 	mix: ActiveMix | null;
 	position: number;
 	duration: number;
@@ -97,7 +95,6 @@ export function NowPlaying({
 	linkedFile,
 	onChooseFile,
 	onUnlinkFile,
-	transition,
 	mix,
 	position,
 	duration,
@@ -154,8 +151,8 @@ export function NowPlaying({
 
 					<div className="now-meta">
 						<div className="now-meta-text">
-							<h1>{track?.title ?? "Nenhuma faixa"}</h1>
-							{track ? <TrackCredits track={track} navigate={onCredit} /> : <p>Escolha uma faixa para começar</p>}
+							<h1 title={track?.title}>{track?.title ?? "Nenhuma faixa"}</h1>
+							{track ? <div className="now-credits"><TrackCredits track={track} navigate={onCredit} /></div> : <p>Escolha uma faixa para começar</p>}
 						</div>
 						{track && (
 							<div className="now-meta-actions">
@@ -203,9 +200,7 @@ export function NowPlaying({
 					<div className="now-controls">
 						<div className="timeline now-timeline">
 							<span>{clock(position)}</span>
-							<output className="now-mix-tag">
-								{atmos ? <span title={`E-AC-3 JOC. ${outputDescription}`}>Mixagem Dolby Atmos</span> : official ? "YouTube" : mix ? <MixBadge mix={mix} /> : transition === "automix" ? "Automix" : transition === "crossfade" ? "Crossfade" : ""}
-							</output>
+							{atmos && <span className="now-format" title={`E-AC-3 JOC. ${outputDescription}`}>Mixagem Dolby Atmos</span>}
 							<SeekSlider key={current?.key} position={position} duration={duration} onSeek={onSeek} disabled={!track} />
 							<span>−{clock(Math.max(0, duration - position))}</span>
 						</div>

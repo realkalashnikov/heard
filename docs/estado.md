@@ -1,6 +1,21 @@
 # Estado da entrega · 16/12/2026
 
+## Tocando agora com letras
+
+**Edge com Vite.** [Ferrugem em 1920 × 1000](palco-ferrugem.webp): capa de 712 px a 151 px da esquerda, créditos, régua, transporte e volume abaixo, versos a partir de x=989 e vídeo em x=1708. O painel abriu por padrão sem `heard:now-lyrics`. A letra de `VHhF4tS839c` trouxe 44 botões de verso do LRCLIB nas duas fontes. O oitavo buscou 53,93 s. Com o vídeo da API oficial, o áudio decodificado passou de 111.191 bytes a 59,923 s para 238.935 a 67,682 s, sem anúncio, enquanto o destaque passou do 9º ao 10º verso. [Vídeo em 390 × 844](palco-ferrugem-celular.webp). Com **áudio do catálogo pela API local**, o deck marcou RMS 0,25666 a 13,2 s e 0,19647 a 59,559 s após o salto. [Áudio em 390 × 844](palco-audio-celular.webp).
+
+Em [Que Tal](palco-que-tal.webp), os três links abriram Marina Sena, Fleezus (Tab e Enter) e Vício Inerente; a volta conservou o deck. Com movimento habilitado, a troca rápida Que Tal → Doçura no palco e o retorno pela barra deram respectivamente 25 e 7 valores distintos de progresso nos círculos e 29 e 20 janelas de 20 ms com RMS > 0,001 nos dois decks. O indicador saiu após a curva e ao pausar outra passagem. [Captura de outra troca, voltando para Que Tal](palco-automix.webp).
+
 ## Miniplayer do YouTube
+
+**Publicado em `34b40ef`, Edge no Windows.** Em cada site, **Tocar Que Tal, Marina Sena, Fleezus** recebeu `503` no GET e no HEAD do áudio direto. Após a escolha, tocou `c-sSVY8axz8` no YouTube (190,021 s). Amostras sem anúncio e sem mudo. Cada recarga conservou a chave da ocorrência e a posição pausada; o contador de bytes do iframe reinicia na busca ou recarga.
+
+| Origem | RMS WASAPI: início / após salto / pausa / retomada | Posição restaurada | Bytes de áudio na retomada | Próxima: GET `503` → vídeo automático |
+| --- | --- | ---: | --- | --- |
+| [Vercel](que-tal-vercel-mini.webp) | 0,135220 / 0,080509 / 0 / 0,128534 | 114,797 s | 60.907 → 326.165 | Doçura, 103.121 bytes a 4,854 s |
+| [Pages](que-tal-pages-mini.webp) | 0,012272 / 0,012622 / 0 / 0,013568 | 114,236 s | 89.274 → 357.300 | Sal Grosso, 90.841 bytes a 5,602 s |
+
+Em execuções separadas sem salto, a régua de **Que Tal** chegou a 189,526 s na Vercel e 189,521 s no Pages na última amostra antes da troca natural. Maior variação por amostra de meio segundo: 0,504 s. Usando a posição observada no iframe para alinhar a saída do Windows, **376 de 379** janelas completas de 500 ms por site tiveram RMS > 0,001; as três abaixo do limite foram as últimas em ambos. A fila seguiu para Andar e MAMA.CITA, respectivamente. WASAPI mede a saída do sistema; a identificação da gravação vem do iframe.
 
 **Edge, interface Vite em `localhost` e API da Vercel.** Ao clicar em **Tocar Que Tal, Marina Sena, Fleezus** e autorizar o vídeo, o iframe `c-sSVY8axz8` identificou a gravação de 190,021 s. O contador de áudio decodificado foi de 79.117 bytes a 4,608 s para 277.857 a 16,447 s, inclusive durante o [arraste](miniplayer-lado.webp). Depois da régua: 747.611 a 95,374 s e 868.384 a 102,797 s. A mesma ocorrência voltou pausada em 103,166 s após recarga e retomou de 123.785 bytes a 110,186 s até 155.852 a 112,039 s. No fim natural, o pedido de áudio de **Doçura** foi seguido do iframe `nIbD3qHpOR8` com 76.433 bytes de áudio a 3,562 s, na posição escolhida e sem outra pergunta. Essas medições são do decodificador de vídeo, não de streaming direto.
 

@@ -45,7 +45,7 @@ export function MixBadge({ mix }: { mix: ActiveMix }) {
 				<circle className="playback-mix-out" cx="9" cy="8" r="5.4" pathLength="1" />
 				<circle className="playback-mix-in" cx="19" cy="8" r="5.4" pathLength="1" />
 			</svg>
-			<span aria-hidden="true">{mix.manual ? mode : 'Mixando'}</span>
+			<span aria-hidden="true">{mode}</span>
 			<span className="sr-only">Mixando · {title}</span>
 		</span>
 	);
@@ -76,6 +76,7 @@ export function MixArtwork({
 				</span>
 			))}
 			{mix && <span className="mix-cover-wave" aria-hidden="true" />}
+			{mix && !compact && <output className="now-mix-tag"><MixBadge mix={mix} /></output>}
 		</span>
 	);
 }

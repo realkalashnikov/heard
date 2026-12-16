@@ -67,7 +67,7 @@ export function PlayerBar({
 	const { track } = current;
 	return (
 		<section className="bar" aria-label="Player">
-			<output className="bar-mix">{mix && <MixBadge mix={mix} />}</output>
+			{mix && <output className="bar-mix"><MixBadge mix={mix} /></output>}
 			<div className="current">
 				<MixArtwork current={current} next={next} previousTrack={previousTrack} mix={mix} compact />
 				<span className="names">

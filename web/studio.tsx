@@ -91,13 +91,21 @@ export function Studio() {
 	const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
 		readPreference("sidebar-collapsed", false),
 	);
-	const [nowLyrics, setNowLyrics] = useState(() =>
-		readPreference("now-lyrics", false),
+	const [lyricsChoice, setLyricsChoice] = useState(() =>
+		readPreference<boolean | null>("now-lyrics", null),
 	);
+	const [wideStage, setWideStage] = useState(() => matchMedia("(min-width: 901px)").matches);
+	useEffect(() => {
+		const wide = matchMedia("(min-width: 901px)");
+		const resize = () => setWideStage(wide.matches);
+		wide.addEventListener("change", resize);
+		return () => wide.removeEventListener("change", resize);
+	}, []);
 	const [lyricPrefs, setLyricPrefs] = useState<LyricPrefs>(() => ({
 		...DEFAULT_LYRIC_PREFS,
 		...readPreference<Partial<LyricPrefs>>("lyrics-prefs", {}),
 	}));
+	const nowLyrics = lyricsChoice ?? (wideStage && lyricPrefs.enabled);
 	const [vocalLevel, setVocalLevel] = useState(() => {
 		const level = readPreference("vocals", 1);
 		return Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 1;
@@ -812,7 +820,7 @@ export function Studio() {
 								setPlaylists((previous) => [item, ...previous.filter((playlist) => playlist.id !== item.id)]);
 							}}
 							onKaraoke={() => {
-								setNowLyrics(true);
+								setLyricsChoice(true);
 								if (vocalLevel === 1) changeVocals(0.18);
 								go("playing");
 							}}
@@ -832,7 +840,7 @@ export function Studio() {
 							nowLyrics={nowLyrics}
 							onToggleLyrics={() => {
 								const next = !nowLyrics;
-								setNowLyrics(next);
+								setLyricsChoice(next);
 								remember("now-lyrics", next);
 							}}
 							onNavigate={go}
@@ -844,7 +852,6 @@ export function Studio() {
 							hasJamRoom={Boolean(jam.room)}
 							official={Boolean(player.official)}
 							atmos={atmos} linkedFile={linkedFile} onChooseFile={chooseRecording} onUnlinkFile={returnToStream}
-							transition={transition}
 							mix={player.mix}
 							position={player.state.position}
 							duration={duration}
@@ -915,6 +922,7 @@ export function Studio() {
 
 			{player.official && track ? (
 				<YouTubePlayer key={player.official.key} track={track} start={player.official}
+					layout={page !== "playing" ? "floating" : wideStage ? "wide" : "compact"}
 					controls={player.controls} volume={effectiveVolume} onEvent={player.onEvent}
 					onSave={player.saveOfficialPosition} onClose={player.closeOfficial} />
 			) : player.current && track && (

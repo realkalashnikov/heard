@@ -4,9 +4,13 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 [Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)
 
+![Tocando agora com Ferrugem: capa e controles à esquerda, letra sincronizada à direita e vídeo no canto](docs/palco-ferrugem.webp)
+
+**Tocando agora.** Procure **Você Me Vira A Cabeça**, do Ferrugem, na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=ferrugem+voc%C3%AA+me+vira+a+cabe%C3%A7a) ou no [Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=ferrugem+voc%C3%AA+me+vira+a+cabe%C3%A7a). Toque na capa da barra. Em tela larga, a letra abre ao lado da capa. Clique num verso sincronizado para ir ao trecho. No celular, use **Alternar letras**: [com áudio direto](docs/palco-audio-celular.webp) · [com vídeo](docs/palco-ferrugem-celular.webp). O botão lembra sua escolha.
+
 | Busca e player flutuante | Tocando agora · capa e créditos |
 | --- | --- |
-| ![Que Tal na barra com links para os artistas e para o álbum](docs/player-barra-1280.webp) | ![Capa de Vício Inerente ao lado dos créditos e dos controles](docs/player-capa-1280.webp) |
+| ![Que Tal na barra com links para os artistas e para o álbum](docs/player-barra-1280.webp) | ![Capa de Vício Inerente com créditos e transporte abaixo e versos à direita](docs/palco-que-tal.webp) |
 
 **Explore os créditos.** Busque **Que Tal** na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) ou no [Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) e selecione a faixa. Na [barra](docs/player-barra-390.webp), toque na capa ou no título para ampliar o player. Tanto na barra quanto em [Tocando agora](docs/player-capa-390.webp), toque em **Marina Sena**, **Fleezus** ou **Vício Inerente** para abrir a página correspondente. Use **Voltar** para retornar. Capturas no Edge local.
 
@@ -18,11 +22,11 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 | Tocando agora · passagem entre capas |
 | --- |
-| ![A capa de Sonho Bom se expande do centro da capa de Por Supuesto, com o indicador Mixando abaixo da régua](docs/player-mixando.png) |
+| ![A capa de Que Tal emerge da anterior com os círculos de Automix sobre a arte](docs/palco-automix.webp) |
 
-[Ver Automix em tela estreita](docs/mixando-mobile.png). As capturas de mixagem mostram capas reais com áudio de teste.
+Os dois círculos aparecem sobre a capa ou junto da barra **só enquanto há uma mistura**. Eles acompanham o som e somem ao terminar ou interromper a passagem. [Verificação no Edge](docs/estado.md#tocando-agora-com-letras).
 
-**Próxima e anterior.** Com Automix ou Crossfade, a troca manual faz uma passagem de até 580 ms quando as duas faixas estão prontas. A capa e os círculos acompanham a mistura. **Anterior** volta à faixa anterior mesmo depois de três segundos. Se você pular com a música pausada, a nova faixa aguarda **Reproduzir**. [Ver a troca no palco](docs/troca-palco.webp) · [barra](docs/troca-barra.webp) · [celular](docs/troca-celular.webp). [Teste com a playlist de exemplo](docs/estado.md#troca-rápida-entre-duas-faixas).
+**Próxima e anterior.** Com Automix ou Crossfade, a troca manual faz uma passagem de até 580 ms quando as duas faixas estão prontas. **Anterior** volta à faixa anterior mesmo depois de três segundos. Se você pular com a música pausada, a nova faixa aguarda **Reproduzir**. [Ver a troca no palco](docs/palco-automix.webp) · [barra](docs/troca-barra.webp) · [celular](docs/troca-celular.webp). [Teste com a playlist de exemplo](docs/estado.md#troca-rápida-entre-duas-faixas).
 
 **Ouvir Que Tal sem login no Windows:** [baixe o Heard para Windows x64 (beta.2)](https://github.com/realkalashnikov/heard/releases/download/v0.1.0-beta.2/Heard_0.1.0-beta.2_x64-setup.exe). Em **Buscar**, digite `que tal` e clique em **Reproduzir** no resultado **Que Tal — Marina Sena, Fleezus**. A gravação tocou até **3:10** pela conexão do ouvinte, sem arquivo próprio nem servidor local. Para repetir nas condições do teste, em **Ajustes** escolha **Transição → Sem intervalo** e desligue **SponsorBlock**. [Medições do início ao fim, salto e retomada](docs/estado.md#que-tal-no-pacote-público-para-windows).
 
@@ -32,7 +36,7 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 | --- | --- |
 | ![Que Tal no vídeo compacto à direita](docs/miniplayer-que-tal.webp) | ![A mesma música tocando com o vídeo à esquerda](docs/miniplayer-lado.webp) |
 
-Use **+** e **−** para mudar de tamanho. Com o foco em **Mover vídeo do YouTube**, use as setas ou Enter para trocar de lado. Fechar o vídeo pausa a faixa. O YouTube pode exibir anúncios ou recusar a incorporação. Se tiver a gravação, use **Usar meu arquivo desta faixa**. [Como testamos](docs/estado.md#miniplayer-do-youtube).
+Use **+** e **−** para mudar de tamanho. Com o foco em **Mover vídeo do YouTube**, use as setas ou Enter para trocar de lado. Fechar o vídeo pausa a faixa. O YouTube pode exibir anúncios ou recusar a incorporação. Se tiver a gravação, use **Usar meu arquivo desta faixa**. [Teste de Que Tal até 3:10 nos dois sites, pelo vídeo](docs/estado.md#miniplayer-do-youtube).
 
 **Ouvir uma playlist do Spotify no Windows:** [baixe o portátil com o importador (ZIP x64)](https://github.com/realkalashnikov/heard/releases/download/windows-mix-a625362/Heard-windows-x64-mix-a625362.zip), extraia a pasta inteira e abra `Heard/heard.exe`. Em **Spotify → Escolher arquivo JSON**, selecione o JSON de playlists dos seus **Dados da conta** ou o exemplo incluído no ZIP. Clique em **Buscar faixas → Tocar faixas encontradas**. No [teste do pacote publicado](docs/estado.md#playlist-do-spotify-no-portátil-para-windows), tocaram **Que Tal → Por Supuesto → Que Tal**; a última retomou em 1:36 depois de fechar e reabrir o app. [Ver a playlist salva](docs/windows-spotify-exemplo.webp).
 

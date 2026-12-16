@@ -177,15 +177,27 @@ export function useLyrics({
 			matchMedia("(prefers-reduced-motion: reduce)").matches
 				? "instant"
 				: "smooth";
-		if (el && panel)
-			panel.scrollBy({
-				top:
-					el.getBoundingClientRect().top -
-					panel.getBoundingClientRect().top -
-					panel.clientHeight * 0.34,
-				behavior,
-			});
-		else el?.scrollIntoView({ block: "center", behavior });
+		if (!el || !panel) {
+			el?.scrollIntoView({ block: "center", behavior });
+			return;
+		}
+		const follow = (motion: ScrollBehavior) => {
+			const line = el.getBoundingClientRect();
+			const inset = Math.max(0, Math.min(panel.clientHeight * 0.34, (panel.clientHeight - line.height) / 2));
+			panel.scrollBy({ top: line.top - panel.getBoundingClientRect().top - inset, behavior: motion });
+		};
+		follow(behavior);
+		// The same verse can wrap differently after resizing or opening the video, even in pause.
+		let width = panel.clientWidth;
+		let height = panel.clientHeight;
+		const observer = new ResizeObserver(() => {
+			if (width === panel.clientWidth && height === panel.clientHeight) return;
+			width = panel.clientWidth;
+			height = panel.clientHeight;
+			follow("instant");
+		});
+		observer.observe(panel);
+		return () => observer.disconnect();
 	}, [current, prefs.reducedMotion]);
 
 	return { lyrics, lines, message, synced, current, activeLine };
