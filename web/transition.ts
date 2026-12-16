@@ -46,7 +46,6 @@ export type PreparedDeck = {
 	refreshOutput(): void;
 	warmFx(allowSuspended?: boolean): boolean;
 	sharedTime(): number | null;
-	isQuiet(): boolean;
 	setGain(level: number): void;
 	setOutputLevel(level: number): void;
 	glideGain(level: number, timeConstantSec?: number): void;
@@ -628,16 +627,6 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 		sharedTime() {
 			const graph = ensureFx(false);
 			return graph?.ctx.state === "running" ? graph.ctx.currentTime : null;
-		},
-		isQuiet() {
-			if (!fx || fx.ctx.state !== "running") return false;
-			fx.analyser.getFloatTimeDomainData(meterSamples);
-			let sumSq = 0;
-			for (let i = 0; i < meterSamples.length; i++) {
-				const s = meterSamples[i];
-				sumSq += s * s;
-			}
-			return sumSq / meterSamples.length < 0.001;
 		},
 		setGain(level: number) {
 			currentGain = Math.max(0, Math.min(1.35, level));

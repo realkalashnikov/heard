@@ -1,6 +1,14 @@
 # Estado da entrega · 16/12/2026
 
+## Análise da gravação inteira
+
+**Fixture no Edge.** O decodificador aceitava o primeiro MiB de um WAV PCM mono de 52 s como uma faixa de 23,776 s. A análise passou a ler 2.293.244 bytes em três respostas `206` e medir 52 s, com janelas de 40 s. Mudar o total no segundo intervalo invalidou a análise e o mesmo ID pôde ser analisado novamente. Separadamente, informar 80 s para o WAV de 52 s também invalidou o perfil.
+
+**Edge com Vite, `VERCEL=1` na máquina local.** [No estúdio](analise-integral.webp), o catálogo entregou Ferrugem em cinco respostas `206` (251,976 s decodificados) e Que Tal em uma (189,999 s). Em outro teste, simulei `206` sem `Content-Range` somente na análise de **Que Tal**, com áudio real do catálogo. Após salto para 181,45 s, [a fila esperou o final](analise-sem-plano.webp): `ended` em 190,021 s, sem indicador de mistura nas amostras de 50 ms. Doçura apareceu a 0,029 s e o deck mediu RMS 0,09217 a 2,981 s. A variável reproduz o limite por resposta, não a rede da Vercel.
+
 ## Tocando agora com letras
+
+**Publicado em `0ed67a5`, Edge no Windows.** A [Vercel](palco-vercel.webp) e o [Pages](palco-pages.webp) abriram os 44 versos de Ferrugem sem preferência prévia. Com `503` no áudio direto e autorização vigente, o YouTube tocou `VHhF4tS839c` (252,001 s). Após clicar no oitavo verso, o nono estava ativo na Vercel a 61,761 s (143.754 bytes de áudio decodificados) e o décimo no Pages a 64,060 s (181.390 bytes), sem anúncio ou mudo. CI e publicação passaram; foi preciso reexecutar a publicação no Pages.
 
 **Edge com Vite.** [Ferrugem em 1920 × 1000](palco-ferrugem.webp): capa de 712 px a 151 px da esquerda, créditos, régua, transporte e volume abaixo, versos a partir de x=989 e vídeo em x=1708. O painel abriu por padrão sem `heard:now-lyrics`. A letra de `VHhF4tS839c` trouxe 44 botões de verso do LRCLIB nas duas fontes. O oitavo buscou 53,93 s. Com o vídeo da API oficial, o áudio decodificado passou de 111.191 bytes a 59,923 s para 238.935 a 67,682 s, sem anúncio, enquanto o destaque passou do 9º ao 10º verso. [Vídeo em 390 × 844](palco-ferrugem-celular.webp). Com **áudio do catálogo pela API local**, o deck marcou RMS 0,25666 a 13,2 s e 0,19647 a 59,559 s após o salto. [Áudio em 390 × 844](palco-audio-celular.webp).
 

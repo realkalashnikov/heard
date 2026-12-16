@@ -629,8 +629,7 @@ export function AudioDeck({
 				advancing = true;
 				let visual: ActiveMix | undefined;
 				if (mode !== "gapless" && !gapless && left > 0.08) {
-					const style = mix?.style ?? (mode === "automix"
-						? (deck.isQuiet() ? "reverb_wash" : "lowpass_sweep") : undefined);
+					const style = mix?.style;
 					const fade = scheduleTransition(deck, incomingDeck, {
 						seconds: Math.min(seconds, left),
 						gainB: mix?.gain_b ?? 1,
@@ -852,10 +851,8 @@ export function AudioDeck({
 						const triggerAt = mix.seconds + mix.cue_out;
 						const overlap = Math.min(mix.seconds, remaining);
 						if (remaining <= triggerAt && advance(overlap, mix)) return;
-					} else {
-						const windowSec =
-							transition === "automix" ? (deck.isQuiet() ? 8 : 6) : 4;
-						if (remaining <= Math.min(windowSec, audio.duration / 3) && advance(remaining)) return;
+					} else if (transition === "crossfade") {
+						if (remaining <= Math.min(4, audio.duration / 3) && advance(remaining)) return;
 					}
 				}
 				emit("playing");

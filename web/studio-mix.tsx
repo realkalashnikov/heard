@@ -73,7 +73,7 @@ function MixDeck({ slot, track, analysis, candidates, onSelect }: {
 				<Art entry={track} />
 				<div className="names">
 					<b>{track?.title ?? "Selecione uma faixa"}</b>
-					<small>{track ? [track.artist, track.seconds ? clock(track.seconds) : ""].filter(Boolean).join(" · ") : "Use a fila, a biblioteca ou a busca"}</small>
+					<small>{track ? [track.artist, analysis.profile ? `${clock(Math.round(analysis.profile.duration))} de áudio` : track.seconds ? clock(track.seconds) : ""].filter(Boolean).join(" · ") : "Use a fila, a biblioteca ou a busca"}</small>
 					<output className="mix-badges">
 						{analysis.loading && <span className="mix-badge"><SpinnerGap className="spin" /> Analisando…</span>}
 						{features && <>

@@ -16,7 +16,9 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 | Letras em tela cheia | Automix · Transition Studio |
 | --- | --- |
-| ![Palco de Letras com versos sincronizados e miniatura discreta no topo](docs/player-letras.png) | ![Transition Studio com análise de BPM e formas de onda](docs/transition-studio.png) |
+| ![Palco de Letras com versos sincronizados e miniatura discreta no topo](docs/player-letras.png) | ![Transition Studio com o final de Ferrugem e o início de Que Tal](docs/analise-integral.webp) |
+
+**Antes de misturar.** No Transition Studio da [Vercel](https://realkalashnikov-heard.vercel.app/studio) ou do [Pages](https://realkalashnikov.github.io/heard/?tela=studio), escolha duas gravações ou importe seus arquivos. A duração seguida de **de áudio** vem da gravação decodificada. Se o Heard só conseguir analisar parte da faixa, a fila [espera a música terminar](docs/analise-sem-plano.webp) e o estúdio ainda permite ajustes manuais. [Como verificamos o final](docs/estado.md#análise-da-gravação-inteira).
 
 [Ver Letras em tela estreita](docs/letras-mobile.png). As capturas do palco e do controle vocal usam catálogo, capas e letras reais, com áudio de teste no Edge local.
 
@@ -55,7 +57,7 @@ No Android, **[Entrar com Discord](docs/android-conta-visitante.webp)** abre a a
 - **Dolby Atmos**: o player reconhece MP4/M4A com E-AC-3 JOC e entrega a mixagem original ao sistema sem redução vocal nem efeitos estéreo. [Exemplo reproduzido no Heard](docs/amostra-joc-heard.webp). **Mixagem Dolby Atmos** identifica o arquivo; a saída depende do dispositivo. [Fontes avaliadas e configuração para distribuidoras](docs/fontes-de-audio.md).
 - **Letras e Karaokê**: o palco de **Letras** dá espaço aos versos; letras sem sincronia ficam brancas e rolam manualmente. **Tocando agora** mantém a capa, os controles e letras opcionais. A redução vocal Mid-Side permanece entre faixas e recargas neste navegador ou app até você restaurar os vocais.
 - **Navegação e retomada**: cada tela tem um endereço próprio. O áudio segue ao navegar; recarregar mantém a faixa, sua ocorrência na fila, a posição e a intenção de tocar. Se o navegador pedir um gesto, use **Continuar de 1:23** (com o ponto salvo da sua faixa).
-- **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix** (modelo neural `automix-v3` com corte automático de silêncio, equal-power crossfade, filtros LP/HP, bass-swap, eco e reverb). Durante a sobreposição, aparece **Mixando** e a próxima capa se expande a partir da anterior em **Tocando agora**. Experimente transições no **Transition Studio** e exporte votos anônimos para treinar no Google Colab.
+- **Automix + Transition Studio**: escolha entre **Sem intervalo**, **Crossfade** ou **Automix**. No estúdio, experimente filtros, troca de graves, eco e reverb, avalie a passagem e exporte votos para treinar no Google Colab.
 - **Integrações**:
   - **[Playlists do Spotify](https://realkalashnikov.github.io/heard/?tela=integracoes/spotify)**: abra o JSON dos Dados da conta, clique em **Buscar faixas** e depois em **Tocar faixas encontradas**. O Heard usa os arquivos correspondentes da Biblioteca ou o catálogo e preserva a ordem, inclusive as repetições. Você também pode salvar a playlist. [JSON de exemplo](docs/exemplo-playlist-spotify.json) · [captura com o catálogo local](docs/spotify-mix-catalogo.webp) · [captura com arquivos do dispositivo](docs/spotify-mix-arquivos.webp) · [instruções e limites do Mix](docs/integracoes.md#spotify).
   - **[Last.fm](docs/integracoes.md)**: scrobbles, histórico, perfil, curtidas, rankings e gráficos.

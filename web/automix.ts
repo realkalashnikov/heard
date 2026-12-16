@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import defaultModelJson from "../packages/core/src/automix-v3-weights.json";
 import type { Entry } from "../packages/core/src/catalog";
+import { analysisAudio } from "./analysis-audio";
 import {
 	type EdgeAnalysis,
 	EDGE_SECONDS,
@@ -863,25 +864,16 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 			if (file.size > 28 * 1024 * 1024) return null;
 			rawBuf = await file.arrayBuffer();
 		} else {
-			const controller = new AbortController();
-			const timer = window.setTimeout(() => controller.abort(), 12_000);
-			try {
-				const res = await fetch(entry.licensedAudio ? licensedStreamUrl(entry.id) : streamUrl(entry.id, "opus"), {
-					signal: controller.signal,
-				});
-				if (!res.ok) return null;
-				const len = Number(res.headers.get("content-length") || "0");
-				if (len > 22 * 1024 * 1024) return null;
-				rawBuf = await res.arrayBuffer();
-			} catch {
-				return null;
-			} finally {
-				window.clearTimeout(timer);
-			}
+			const bytes = await analysisAudio(entry.licensedAudio ? licensedStreamUrl(entry.id) : streamUrl(entry.id));
+			if (!bytes) return null;
+			rawBuf = bytes;
 		}
 
 		const ctx = new OfflineAudioContext(1, 1, 22050);
-		const decoded = await ctx.decodeAudioData(rawBuf);
+		const decoded = await ctx.decodeAudioData(rawBuf).catch(() => null);
+		if (!decoded || !Number.isFinite(decoded.duration)) return null;
+		// Remote metadata is rounded to seconds. A linked file can be a different edition.
+		if (!fileId && entry.seconds > 0 && Math.abs(decoded.duration - entry.seconds) > 2) return null;
 		const sr = decoded.sampleRate;
 		const totalLen = decoded.length;
 		const sliceLen = Math.min(totalLen, Math.floor(EDGE_SECONDS * sr));
