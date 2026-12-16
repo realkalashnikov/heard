@@ -29,6 +29,7 @@ export type ActiveMix = {
 	toKey: string;
 	mode: Exclude<Transition, "gapless">;
 	style?: MixStyle;
+	manual?: boolean;
 	duration: number;
 	elapsed: () => number;
 };
@@ -122,6 +123,7 @@ export type Transport = {
 	pause(): void;
 	resume(): void;
 	seek(seconds: number): void;
+	prepareStep?(targetKey: string): boolean;
 	volume(value: number): void;
 	vocals(value: number): void;
 };
@@ -143,6 +145,7 @@ export type DeckProps = {
 	onAdvance: (key: string, handoff?: Handoff) => void;
 	onMix: (mix: HeardMix) => void;
 	onMixEnd: (mix: ActiveMix) => void;
+	onStepMix: (mix: ActiveMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
 	onStalledEffects: (key: string) => void;
@@ -161,6 +164,7 @@ export function AudioDeck({
 	onAdvance,
 	onMix,
 	onMixEnd,
+	onStepMix,
 	track,
 	controls,
 	onEvent,
@@ -175,13 +179,15 @@ export function AudioDeck({
 		key: string;
 		deck: ReturnType<typeof prepare>;
 	} | null>(null);
+	const back = useRef<LiveDeckSlot | null>(null);
 	const tail = useRef<{
 		deck: PreparedDeck;
 		fade: ReturnType<typeof scheduleTransition>;
 		visual: ActiveMix | null;
 	} | null>(null);
-	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd });
-	plan.current = { next, transition, onAdvance, onMix, onMixEnd };
+	const stepSource = useRef<{ from: QueueItem; deck: PreparedDeck; targetKey: string } | null>(null);
+	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd, onStepMix });
+	plan.current = { next, transition, onAdvance, onMix, onMixEnd, onStepMix };
 	const latest = useRef({
 		onEvent,
 		onStalledEffects,
@@ -215,7 +221,7 @@ export function AudioDeck({
 
 	useEffect(() => {
 		let active = true;
-		const prepared = spare.current;
+		const prepared = spare.current?.key === itemKey ? spare.current : back.current?.key === itemKey ? back.current : null;
 		const restore = pendingRestore?.key === itemKey ? pendingRestore : null;
 		const hotDeck =
 			liveGlobal.__heardLiveDeck?.key === itemKey && !restore
@@ -223,13 +229,22 @@ export function AudioDeck({
 				: null;
 		const deck = hotDeck ?? (prepared?.key === itemKey && !restore?.directOutput
 			? prepared.deck : prepare(track, { directOutput: restore?.directOutput }));
-		if (prepared && prepared.deck !== deck) prepared.deck.close();
+		if (spare.current && spare.current.deck !== deck) spare.current.deck.close();
+		if (back.current && back.current.deck !== deck) back.current.deck.close();
+		back.current = null;
 		let fading = tail.current;
 		tail.current = null;
+		let outgoing = stepSource.current;
+		stepSource.current = null;
+		if (outgoing && (outgoing.targetKey !== itemKey || restore || deck.atmos)) {
+			outgoing.deck.close();
+			outgoing = null;
+		}
 		// CRITICAL: Never close the outgoing deck while it is still fading out in `fading`!
 		if (
 			liveGlobal.__heardLiveDeck &&
 			liveGlobal.__heardLiveDeck.deck !== deck &&
+			liveGlobal.__heardLiveDeck.deck !== outgoing?.deck &&
 			liveGlobal.__heardLiveDeck.deck !== fading?.deck
 		) {
 			liveGlobal.__heardLiveDeck.deck.close();
@@ -285,6 +300,34 @@ export function AudioDeck({
 		let buffering = false;
 		let volumeLevel = latest.current.volume / 100;
 		let fadeRaf = 0;
+		let stepTimeout = 0;
+		function abandonStep() {
+			if (!outgoing) return;
+			clearTimeout(stepTimeout);
+			outgoing.deck.close();
+			outgoing = null;
+			deck.setGain(1);
+		}
+
+		// The queue changes on the click. Only overlap once the chosen recording is playing.
+		function startStep() {
+			if (!outgoing) return;
+			const mode = plan.current.transition;
+			const prior = outgoing.deck;
+			const seconds = Math.min(0.58, prior.audio.duration - prior.audio.currentTime - 0.03, audio.duration - 0.1);
+			if (mode === 'gapless' || deck.atmos || prior.audio.paused || prior.audio.readyState < 3 ||
+				!Number.isFinite(seconds) || seconds < 0.1 || !deck.effectsRunning || !prior.effectsRunning) {
+				abandonStep();
+				return;
+			}
+			clearTimeout(stepTimeout);
+			const fade = scheduleTransition(prior, deck, { seconds, gainB: 1, beatMs: 0 });
+			const visual: ActiveMix = { from: outgoing.from, toKey: itemKey, mode, manual: true, duration: fade.duration, elapsed: fade.elapsed };
+			fading = { deck: prior, fade, visual };
+			outgoing = null;
+			plan.current.onStepMix(visual);
+			fadeRaf = requestAnimationFrame(updateFade);
+		}
 		function clearWait() {
 			if (waitTimer) {
 				window.clearTimeout(waitTimer);
@@ -312,7 +355,7 @@ export function AudioDeck({
 			}
 			if (!fading) return;
 			clearActiveMix();
-			fading.deck.close();
+			if (back.current?.deck !== fading.deck) fading.deck.close();
 			fading = null;
 			if (interrupted) deck.clearMixEffect();
 			deck.glideGain(1, interrupted ? 0.06 : 1.8);
@@ -324,6 +367,14 @@ export function AudioDeck({
 				return;
 			}
 			const result = fading.fade.update();
+			if (result.handedOff && fading.visual?.manual && !fading.deck.audio.error &&
+				fading.deck.audio.buffered.length && fading.deck.audio.buffered.start(0) < 0.05) {
+				// Rewind the already buffered occurrence for Previous, without opening a third stream.
+				fading.deck.clearMixEffect();
+				fading.deck.setGain(0);
+				fading.deck.audio.currentTime = 0;
+				back.current = { key: fading.visual.from.key, deck: fading.deck };
+			}
 			if (result.handedOff) clearActiveMix();
 			if (result.finished) {
 				finishFade();
@@ -334,6 +385,10 @@ export function AudioDeck({
 
 		if (fading) {
 			fadeRaf = requestAnimationFrame(updateFade);
+		} else if (outgoing) {
+			deck.setGain(0);
+			// A cold or stalled source must not leave the old song playing under a new title.
+			stepTimeout = window.setTimeout(abandonStep, 350);
 		} else {
 			deck.setGain(1);
 		}
@@ -397,6 +452,7 @@ export function AudioDeck({
 		syncVolumeRef.current = (value: number) => {
 			volumeLevel = Math.max(0, Math.min(1, value / 100));
 			deck.setOutputLevel(volumeLevel);
+			outgoing?.deck.setOutputLevel(volumeLevel);
 			fading?.deck.setOutputLevel(volumeLevel);
 			pendingHandoff?.deck.setOutputLevel(volumeLevel);
 		};
@@ -406,12 +462,21 @@ export function AudioDeck({
 		controls.current = {
 			position: positionOf,
 			wantsPlayback: () => wantsPlayback && !audio.ended,
+			prepareStep: targetKey => {
+				if (plan.current.transition === 'gapless' || !wantsPlayback || deck.atmos ||
+					advancing || audio.ended || audio.paused || audio.seeking || audio.readyState < 3 || !deck.effectsRunning) return false;
+				cancelHandoff();
+				finishFade(true);
+				stepSource.current = { from: { key: itemKey, track }, deck, targetKey };
+				return true;
+			},
 			pause: () => {
 				++playAttempt;
 				playPending = false;
 				wantsPlayback = false;
 				needsGesture = false;
 				clearWait();
+				abandonStep();
 				cancelHandoff();
 				finishFade(true);
 				audio.pause();
@@ -430,6 +495,7 @@ export function AudioDeck({
 			},
 			seek: (seconds) => {
 				if (!Number.isFinite(seconds)) return;
+				abandonStep();
 				cancelHandoff();
 				finishFade(true);
 				deferredSeek = Math.max(0, seconds);
@@ -443,6 +509,7 @@ export function AudioDeck({
 			vocals: (value) => {
 				latest.current.vocalLevel = value;
 				deck.setVocalLevel(value);
+				outgoing?.deck.setVocalLevel(value);
 				fading?.deck.setVocalLevel(value);
 				tail.current?.deck.setVocalLevel(value);
 				pendingHandoff?.deck.setVocalLevel(value);
@@ -485,6 +552,7 @@ export function AudioDeck({
 			needsGesture = false;
 			if (plan.current.transition !== "gapless" || latest.current.vocalLevel < 1) deck.warmFx(false);
 			deck.setVocalLevel(latest.current.vocalLevel);
+			startStep();
 			checkSkip();
 			persistNow();
 			emit("playing");
@@ -503,6 +571,7 @@ export function AudioDeck({
 			clearWait();
 			buffering = false;
 			if (audio.paused && !audio.ended && !audio.error && !needsGesture) {
+				abandonStep();
 				cancelHandoff();
 				finishFade(true);
 				wantsPlayback = false;
@@ -603,6 +672,7 @@ export function AudioDeck({
 		};
 		function onError() {
 			if (!active || failureRequest) return;
+			abandonStep();
 			clearWait();
 			sponsorRequest?.abort();
 			cancelHandoff();
@@ -680,6 +750,8 @@ export function AudioDeck({
 		window.addEventListener("pagehide", persistNow);
 		document.addEventListener("visibilitychange", onVisibilityChange);
 
+		// Ignore the automatic cue when the user explicitly chose the start of this song.
+		if (outgoing && audio.readyState >= 1 && audio.currentTime > 0.001) audio.currentTime = 0;
 		if (audio.error) onError();
 		else if (hotDeck && audio.paused && audio.readyState >= 2) {
 			ready = true;
@@ -736,10 +808,17 @@ export function AudioDeck({
 						})
 						.catch(() => {});
 				}
-				if (next && next.key !== spare.current?.key && remaining <= 35) {
+				const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+				const preload = remaining <= 35 || (transition !== 'gapless' && !saveData &&
+					!fading && !outgoing && audio.currentTime > 0.35 && bufferedSeconds(audio) >= 3);
+				if (next && next.key !== spare.current?.key && preload) {
 					cancelHandoff();
 					spare.current?.deck.close();
-					spare.current = { key: next.key, deck: prepare(next.track) };
+					if (back.current?.key === next.key) {
+						spare.current = back.current;
+						back.current = null;
+					} else spare.current = { key: next.key, deck: prepare(next.track) };
+					spare.current.deck.setGain(0);
 				}
 				const prepared = spare.current;
 				const incoming = prepared && prepared.key === next?.key ? prepared.deck : undefined;
@@ -774,6 +853,7 @@ export function AudioDeck({
 
 		return () => {
 			active = false;
+			abandonStep();
 			cancelHandoff();
 			clearWait();
 			if (fadeRaf) cancelAnimationFrame(fadeRaf);
@@ -798,9 +878,9 @@ export function AudioDeck({
 			audio.removeEventListener("ended", onEnded);
 			audio.removeEventListener("error", onError);
 			audio.removeEventListener("timeupdate", onTimeUpdate);
-			fading?.deck.close();
+			if (fading && fading.deck !== back.current?.deck) fading.deck.close();
 			// Keep live deck alive during Vite HMR remounts; only close on actual track change or unload.
-			if (tail.current?.deck !== deck && !import.meta.hot) {
+			if (tail.current?.deck !== deck && stepSource.current?.deck !== deck && !import.meta.hot) {
 				if (liveGlobal.__heardLiveDeck?.deck === deck) {
 					liveGlobal.__heardLiveDeck = undefined;
 				}
@@ -811,7 +891,9 @@ export function AudioDeck({
 	useEffect(
 		() => () => {
 			spare.current?.deck.close();
+			back.current?.deck.close();
 			tail.current?.deck.close();
+			stepSource.current?.deck.close();
 		},
 		[],
 	);
@@ -849,8 +931,11 @@ export function useQueue() {
 		writeSession({ queue, key });
 	}, [queue, key]);
 	const controls = useRef<Transport | null>(null);
+	const shuffleHistory = useRef<string[]>([]);
 	const index = queue.findIndex((x) => x.key === key);
 	const current = queue[index];
+	const previous = (shuffle && queue.find(item => item.key === shuffleHistory.current.at(-1))) ||
+		queue[index - 1] || (repeat === 'all' ? queue.at(-1) : undefined);
 	const next = useMemo(() => {
 		if (!current || repeat === "one") return undefined;
 		if (shuffle && queue.length > 1)
@@ -863,12 +948,17 @@ export function useQueue() {
 			(repeat === "all" && queue.length > 1 ? queue[0] : undefined)
 		);
 	}, [queue, index, current, shuffle, repeat]);
+	function recordShuffle() {
+		if (!shuffle || !current) return;
+		shuffleHistory.current = [...shuffleHistory.current.slice(-99), key];
+	}
 	function advance(targetKey: string, handoff?: Handoff) {
+		recordShuffle();
 		setOfficial(null);
 		writeSession({ key: targetKey, position: handoff?.event.position ?? 0, playing: true });
 		setState(handoff?.event ?? { status: "loading", position: 0, duration: 0 });
 		setMix(handoff?.visual ?? null);
-		if (repeat !== "all") {
+		if (!shuffle && repeat !== "all") {
 			setQueue((previous) => {
 				const targetIdx = previous.findIndex((x) => x.key === targetKey);
 				// Keep at most 1 previous track for Back navigation so Autoplay queue stays clean
@@ -882,6 +972,7 @@ export function useQueue() {
 	}
 
 	function select(targetKey: string) {
+		shuffleHistory.current = [];
 		if (current?.key === targetKey) {
 			controls.current?.seek(0);
 			controls.current?.resume();
@@ -956,25 +1047,25 @@ export function useQueue() {
 
 	function step(by: number, automatic = false) {
 		if (!queue.length) return;
-		if (!automatic && by < 0 && state.position > 3 && current) {
-			controls.current?.seek(0);
+		const target = by < 0 ? previous : next ?? (shuffle && queue.length > 1
+			? queue[(index + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length]
+			: queue[index + 1] ?? (repeat === 'all' ? queue[0] : undefined));
+		if (!target || target.key === key) {
+			if (target || (by < 0 && state.position > 3)) controls.current?.seek(0);
+			if (automatic && target) controls.current?.resume();
 			return;
 		}
-		if (shuffle && by > 0 && queue.length > 1) {
-			let pick = Math.floor(Math.random() * queue.length);
-			if (pick === index) pick = (index + 1) % queue.length;
-			select(queue[pick].key);
-			return;
-		}
-		const target = index + by;
-		if (target >= 0 && target < queue.length) {
-			select(queue[target].key);
-			return;
-		}
-		if (repeat === "all") {
-			const wrapped = by >= 0 ? 0 : queue.length - 1;
-			select(queue[wrapped].key);
-		}
+		if (by > 0) recordShuffle();
+		else shuffleHistory.current.pop();
+		const playing = automatic || state.status !== 'paused' || Boolean(controls.current?.wantsPlayback());
+		const blending = !automatic && playing && controls.current?.prepareStep?.(target.key);
+		if (!blending) controls.current?.pause();
+		pendingRestore = playing ? null : { key: target.key, position: 0, playing: false };
+		writeSession({ key: target.key, position: 0, playing });
+		setMix(null);
+		setOfficial(null);
+		setState({ status: playing ? 'loading' : 'paused', position: 0, duration: target.track.seconds });
+		setKey(target.key);
 	}
 
 	function onEvent(event: TransportEvent) {
@@ -1010,6 +1101,7 @@ export function useQueue() {
 	}
 
 	function remove(id: string) {
+		shuffleHistory.current = shuffleHistory.current.filter(key => key !== id);
 		if (id === key) {
 			const next = queue[index + 1] ?? queue[index - 1];
 			select(next?.key ?? "");
@@ -1026,6 +1118,7 @@ export function useQueue() {
 	}
 
 	function toggleShuffle() {
+		shuffleHistory.current = [];
 		setShuffle((value) => {
 			const next = !value;
 			remember("shuffle", next);
@@ -1074,7 +1167,9 @@ export function useQueue() {
 		closeOfficial,
 		saveOfficialPosition: (position: number, playing: boolean) => writeSession({ key, position, playing, videoChoice: "youtube" }),
 		current,
+		previous,
 		next,
+		startStepMix: setMix,
 		mix: mix?.toKey === key ? mix : null,
 		endMix,
 		advance,

@@ -39,6 +39,10 @@ def check(page, args, width, height):
             page.wait_for_timeout(750)  # Let the artwork backdrop settle before the capture.
             capture(page, args.captures, f'{"capa" if stage else "barra"}-{width}')
         for i, title in enumerate(('Marina Sena', 'Fleezus', 'Vício Inerente')):
+            # A public provider error has its own dismissible overlay above the controls.
+            close = page.get_by_role('button', name='Fechar aviso', exact=True)
+            if close.is_visible():
+                close.click()
             link = scope.get_by_role('link', name=title, exact=True)
             href = urlsplit(link.get_attribute('href'))
             route = parse_qs(href.query).get('tela', [href.path.lstrip('/')])[0]

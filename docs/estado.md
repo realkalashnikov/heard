@@ -1,10 +1,24 @@
 # Estado da entrega · 16/12/2026
 
+## Troca rápida entre duas faixas
+
+Com a playlist de exemplo e o catálogo no Edge/Vite, medimos o sinal no nó de saída de cada deck a cada 20 ms durante a curva de 580 ms. Valores de RMS acima de 0,001 em ambos os decks contam como sobreposição. Medimos também a saída da nova ocorrência após a pausa da antiga.
+
+| Clique | Janelas com os dois sinais | RMS de saída / entrada em uma janela central |
+| --- | ---: | ---: |
+| [Próxima no palco](troca-palco.webp) · Que Tal → Por Supuesto | 23 | 0,06921 / 0,01723 |
+| [Anterior na barra](troca-barra.webp) · Por Supuesto → Que Tal após 3,2 s | 12 | 0,00495 / 0,04641 |
+| [Próxima em 390 px](troca-celular.webp) · Que Tal → Por Supuesto | 25 | 0,07398 / 0,01601 |
+
+`python -X utf8 scripts/check-spotify-mix.py --url http://127.0.0.1:5173/integracoes/spotify --catalog --steps docs` também verificou troca em pausa e avanço duplo até a segunda ocorrência de **Que Tal**. Com `bun run build` e `python -X utf8 scripts/check-spotify-mix.py --steps docs`, dois FLACs de teste deram 28, 29 e 28 janelas simultâneas. A medição é do grafo Web Audio. Ela não avalia preferência musical.
+
 ## Capa e créditos no player
 
 No Edge com Vite local, `python -X utf8 scripts/check-player-credits.py --captures docs` clicou em **Tocar Que Tal, Marina Sena, Fleezus** e abriu **Marina Sena**, **Fleezus** (Tab e Enter) e **Vício Inerente** pela barra e pelo palco. Os 18 percursos em 1280 × 850, 390 × 844 e 320 × 740 voltaram ao mesmo deck. Em tela estreita, abrir as letras conservou os três links. A capa estabilizada mediu 624, 358 e 288 px, respectivamente. [Desktop](player-capa-1280.webp) · [celular](player-capa-390.webp) · [barra desktop](player-barra-1280.webp) · [barra móvel](player-barra-390.webp).
 
 Use `--url` com a busca publicada e sem `--captures` para verificar a navegação independentemente da disponibilidade de áudio. `scripts/check-que-tal.py` verifica o sinal em separado.
+
+Em `f625cd9`, os 18 percursos passaram na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) e no [Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) após fechar o aviso do provedor. A reprodução de **Que Tal** em perfis limpos falhou em ambos: GET `503 upstream-session-required`, zero bytes decodificados. No controle local, uma execução teve `502` ao pedir mais bytes. Com outra instância Vite, início, régua e retomada deram RMS 0,14979 / 0,25488 / 0,28245.
 
 ## Que Tal no pacote público para Windows
 

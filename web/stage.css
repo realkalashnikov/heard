@@ -268,6 +268,10 @@
 	--crest: min(var(--reveal), calc(1 - var(--reveal)));
 }
 
+:is(.now-art-wrap, .bar-art-wrap)[data-mixing="quick"] {
+	--reveal: clamp(0, calc(var(--mix-progress, 0) * 1.2), 1);
+}
+
 [data-mixing] .mix-cover-out {
 	opacity: calc(1 - clamp(0, (var(--mix-progress, 0) - 0.26) * 2.25, 1));
 	transform: scale(calc(1 + var(--reveal) * 0.12)) rotate(calc(var(--reveal) * -4deg));
@@ -2301,12 +2305,7 @@ button.lyric-line:is(:hover, :focus-visible):not(.sung) {
 		width: auto;
 		flex: 0 0 auto;
 	}
-	.bar-transport .buttons {
-		gap: 6px;
-	}
-	.bar-transport .buttons > button:first-child {
-		display: none;
-	}
+	.bar-transport .buttons { gap: 2px; }
 	.current {
 		min-width: 0;
 		flex: 1;

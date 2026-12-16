@@ -324,9 +324,7 @@ export function Studio() {
 	const duration = player.state.duration || track?.seconds || 0;
 	const canPrev =
 		player.queue.length > 0 &&
-		(player.index > 0 ||
-			player.repeat === "all" ||
-			player.state.position > 3);
+		(Boolean(player.previous) || player.state.position > 3);
 	const canNext =
 		player.queue.length > 0 &&
 		(player.index + 1 < player.queue.length ||
@@ -837,8 +835,8 @@ export function Studio() {
 								setNowLyrics(next);
 								remember("now-lyrics", next);
 							}}
-					onNavigate={go}
-					onCredit={navigate}
+							onNavigate={go}
+							onCredit={navigate}
 							saved={Boolean(track && savedIds.has(track.id))}
 							onToggleSave={save}
 							onAddToQueue={(entry) => actions.add(entry)}
@@ -925,6 +923,7 @@ export function Studio() {
 					itemKey={player.current.key}
 					onMix={setLastMix}
 					onMixEnd={player.endMix}
+					onStepMix={player.startStepMix}
 					next={player.next}
 					transition={transition}
 					onAdvance={player.advance}

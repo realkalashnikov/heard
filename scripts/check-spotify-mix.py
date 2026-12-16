@@ -53,6 +53,70 @@ def flac(directory, title, frequency):
     return out
 
 
+def check_steps(page, queue, args):
+    """Measure the two post-gain signals, not just the HTML audio clocks."""
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True)
+
+    def step(name, index, view):
+        page.evaluate('''() => {
+            const before = window.__heardLiveDeck.deck;
+            window.oldDeck = before;
+            window.overlap = [];
+            window.addEventListener('click', () => {
+                const t = performance.now();
+                const measure = setInterval(() => {
+                    const elapsed = performance.now() - t;
+                    const after = window.__heardLiveDeck.deck;
+                    const outgoing = before.readOutputRms(), incoming = after.readOutputRms();
+                    if (after !== before && outgoing > .001 && incoming > .001) {
+                        window.overlap.push([Math.round(elapsed), outgoing, incoming]);
+                    }
+                    if (elapsed > 1100 || !before.audio.src || before.audio.paused) clearInterval(measure);
+                }, 20);
+            }, {capture:true, once:true});
+        }''')
+        button(name).click()
+        page.wait_for_function('''key => window.__heardLiveDeck.key === key &&
+            document.querySelector('[data-mixing="quick"] .mix-cover-out') &&
+            document.querySelector('.playback-mix')?.title === 'Automix · Troca rápida' ''', arg=queue[index]['key'], timeout=1800)
+        if args.steps and args.catalog:
+            from PIL import Image
+            page.wait_for_function('''() => parseFloat(document.querySelector('[data-mixing]').style.getPropertyValue('--mix-progress')) > .08''', timeout=1000)
+            Image.open(BytesIO(page.screenshot())).save(Path(args.steps) / f'troca-{view}.webp', quality=92)
+        page.wait_for_function('oldDeck.audio.paused && !document.querySelector("[data-mixing]")', timeout=2000)
+        pairs = page.evaluate('overlap')
+        assert len(pairs) >= 3, pairs
+        page.wait_for_function('window.__heardLiveDeck.deck.readOutputRms() > .001', timeout=1500)
+        print(f'{view}: {len(pairs)} janelas com sinal simultâneo entre {pairs[0][0]} e {pairs[-1][0]} ms; '
+              f'RMS no meio: {pairs[len(pairs)//2][1]:.5f}/{pairs[len(pairs)//2][2]:.5f}', flush=True)
+
+    page.wait_for_function('window.__heardLiveDeck?.deck.audio.currentTime > 1.5')
+    button('Abrir Tocando agora: ' + queue[0]['track']['title']).click()
+    page.wait_for_selector('.now-meta')
+    page.wait_for_function('document.querySelector(".now-art-wrap").clientWidth > 400')
+    step('Próxima faixa', 1, 'palco')
+    page.wait_for_function('window.__heardLiveDeck.deck.audio.currentTime > 3.2')
+    page.keyboard.press('Escape')
+    page.wait_for_selector('.bar')
+    step('Faixa anterior', 0, 'barra')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.wait_for_function('window.__heardLiveDeck.deck.audio.currentTime > 1.2')
+    step('Próxima faixa', 1, 'celular')
+    button('Pausar').click()
+    button('Faixa anterior').click()
+    page.wait_for_function('key => window.__heardLiveDeck.key === key && window.__heardLiveDeck.deck.audio.readyState >= 2', arg=queue[0]['key'])
+    assert page.evaluate('window.__heardLiveDeck.deck.audio.paused && !document.querySelector(".playback-mix")')
+    button('Reproduzir').click()
+    page.wait_for_function('window.__heardLiveDeck.deck.audio.currentTime > .25')
+    button('Próxima faixa').click()
+    button('Próxima faixa').click()
+    page.wait_for_function('key => window.__heardLiveDeck.key === key && window.__heardLiveDeck.deck.audio.currentTime > 1', arg=queue[2]['key'])
+    # readOutputRms connects the meter on first use; allow it to collect a render quantum.
+    page.wait_for_function('window.__heardLiveDeck.deck.readOutputRms() > .001', timeout=1500)
+    print('Pausa preservada; dois avanços consecutivos chegaram à terceira ocorrência.', flush=True)
+
+
 def check(page, args, directory):
     url = args.url or 'https://heard.test/integracoes/spotify'
     pages = urlsplit(url).hostname == 'realkalashnikov.github.io'
@@ -103,6 +167,9 @@ def check(page, args, directory):
     queue = page.evaluate(session)['queue'][:3]
     assert [x['track']['title'] for x in queue] == [title_a, title_b, title_a]
     assert len({x['key'] for x in queue}) == 3 and queue[0]['track']['id'] == queue[2]['track']['id']
+    if args.steps:
+        check_steps(page, queue, args)
+        return
     bar = page.get_by_role('region', name='Player', exact=True)
     for i, x in enumerate(queue):
         if i:
@@ -129,10 +196,11 @@ if __name__ == '__main__':
     parser.add_argument('--url')
     parser.add_argument('--catalog', action='store_true')
     parser.add_argument('--screenshot')
+    parser.add_argument('--steps', metavar='DIR', help='Check overlap in both directions; save screenshots with --catalog.')
     args = parser.parse_args()
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         browser = pw.chromium.launch(channel='msedge')
         try:
-            check(browser.new_page(viewport={'width': 1140, 'height': 790}, reduced_motion='reduce'), args, Path(tmp))
+            check(browser.new_page(viewport={'width': 1280, 'height': 850}, reduced_motion='no-preference' if args.steps else 'reduce'), args, Path(tmp))
         finally:
             browser.close()

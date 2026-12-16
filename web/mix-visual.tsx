@@ -36,7 +36,7 @@ export function MixBadge({ mix }: { mix: ActiveMix }) {
 	const progress = useMixProgress<HTMLSpanElement>(mix);
 	const mode = mix.mode === "automix" ? "Automix" : "Crossfade";
 	const style = mix.style && MIX_STYLE_LABELS[mix.style];
-	const title = style ? `${mode} · ${style}` : mode;
+	const title = mix.manual ? `${mode} · Troca rápida` : style ? `${mode} · ${style}` : mode;
 	return (
 		<span ref={progress} className="playback-mix" title={title}>
 			<svg viewBox="0 0 28 16" fill="none" className="playback-mix-rings" aria-hidden="true">
@@ -45,7 +45,7 @@ export function MixBadge({ mix }: { mix: ActiveMix }) {
 				<circle className="playback-mix-out" cx="9" cy="8" r="5.4" pathLength="1" />
 				<circle className="playback-mix-in" cx="19" cy="8" r="5.4" pathLength="1" />
 			</svg>
-			<span aria-hidden="true">Mixando</span>
+			<span aria-hidden="true">{mix.manual ? mode : 'Mixando'}</span>
 			<span className="sr-only">Mixando · {title}</span>
 		</span>
 	);
@@ -69,7 +69,7 @@ export function MixArtwork({
 	if (mix) covers.unshift({ key: mix.from.key, track: previousTrack ?? mix.from.track, layer: "out" });
 	if (next?.track.cover && next.key !== mix?.from.key) covers.push({ ...next, layer: "preload" });
 	return (
-		<span ref={progress} className={compact ? "bar-art-wrap" : "now-art-wrap"} data-mixing={mix ? true : undefined}>
+		<span ref={progress} className={compact ? "bar-art-wrap" : "now-art-wrap"} data-mixing={mix ? mix.manual ? 'quick' : true : undefined}>
 			{covers.map(({ key, track, layer }) => (
 				<span key={key} className={`mix-cover-${layer}`} aria-hidden={layer !== "in" || undefined}>
 					<Art entry={track} large={!compact} />
