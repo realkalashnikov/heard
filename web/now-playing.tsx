@@ -20,9 +20,10 @@ import { openExternalUrl } from "./external";
 import { Lyrics } from "./lyrics";
 import { MixArtwork, MixBadge } from "./mix-visual";
 import type { ActiveMix, QueueItem } from "./playback";
-import type { MainPage } from "./routes";
+import type { MainPage, Route } from "./routes";
 import { SeekSlider } from "./seek-slider";
 import { StageChrome } from "./stage-chrome";
+import { TrackCredits } from "./track-credits";
 import type { Transition } from "./transition";
 import { TransportGlyph } from "./transport-glyph";
 
@@ -37,6 +38,7 @@ type NowPlayingProps = {
 	nowLyrics: boolean;
 	onToggleLyrics: () => void;
 	onNavigate: (page: MainPage) => void;
+	onCredit: (route: Route) => void;
 	saved: boolean;
 	onToggleSave: (entry: Entry) => void;
 	onAddToQueue: (entry: Entry) => void;
@@ -84,6 +86,7 @@ export function NowPlaying({
 	nowLyrics,
 	onToggleLyrics,
 	onNavigate,
+	onCredit,
 	saved,
 	onToggleSave,
 	onAddToQueue,
@@ -152,7 +155,7 @@ export function NowPlaying({
 					<div className="now-meta">
 						<div className="now-meta-text">
 							<h1>{track?.title ?? "Nenhuma faixa"}</h1>
-							<p>{track?.artist || "Escolha uma faixa para começar"}</p>
+							{track ? <TrackCredits track={track} navigate={onCredit} /> : <p>Escolha uma faixa para começar</p>}
 						</div>
 						{track && (
 							<div className="now-meta-actions">

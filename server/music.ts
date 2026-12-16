@@ -23,21 +23,24 @@ function getClient() {
 }
 
 type MusicRow = InstanceType<typeof YTNodes.MusicResponsiveListItem>;
-function entry(row: MusicRow, kind: Kind, parent?: {title: string; artist: string}): Entry | undefined {
+function songCredits(people: MusicRow['artists']) {
+  if (!people?.length) return;
+  const artists = people.filter(person => person.name?.trim()).map(person => ({ name: person.name.trim(), id: person.channel_id }));
+  return artists.length ? { artists, artistId: artists[0].id, artist: artists.map(a => a.name).join(', ') } : undefined;
+}
+
+function entry(row: MusicRow, kind: Kind, parent?: {title: string; artist: string; albumId?: string}): Entry | undefined {
   const title = row.title ?? row.name;
   if (!row.id || !title || (kind === 'song' && !/^[\w-]{11}$/.test(row.id))) return;
-  const artist =
-    row.artists?.map(a => a.name).join(', ') ||
-    row.authors?.map(a => a.name).join(', ') ||
-    row.author?.name ||
+  const credits = songCredits(row.artists) ?? songCredits(row.authors) ?? songCredits(row.author ? [row.author] : undefined);
+  const artist = credits?.artist ||
     parent?.artist ||
     row.flex_columns?.[1]?.title?.toString() ||
     '';
   const rawCover = row.thumbnails?.filter(t => t.url.startsWith('https://')).sort((a,b) => b.width - a.width)[0]?.url;
   const cover = upgradeCoverUrl(rawCover, 544);
-  return { kind, id: row.id, title, artist, seconds: row.duration?.seconds || 0, cover,
-    album: row.album?.name ?? parent?.title, albumId: row.album?.id,
-    artistId: row.artists?.[0]?.channel_id ?? row.authors?.[0]?.channel_id, source: 'youtube' };
+  return { kind, id: row.id, title, artist, ...credits, seconds: row.duration?.seconds || 0, cover,
+    album: row.album?.name ?? (parent?.albumId ? parent.title : undefined), albumId: row.album?.id ?? parent?.albumId, source: 'youtube' };
 }
 
 type Catalog = { entries: Entry[]; collection?: Entry; sections?: { title: string; entries: Entry[] }[] };
@@ -51,7 +54,7 @@ export async function musicQuery(kind: Kind, query: string, browse: boolean): Pr
   const yt = await getClient();
   let rows: MusicRow[] = [];
   let resultKind = kind;
-  let parent: {title: string; artist: string} | undefined;
+  let parent: {title: string; artist: string; albumId?: string} | undefined;
   let collection: Entry | undefined;
   if (kind === 'album' && !browse && !query) {
     const explore = await yt.music.getExplore();
@@ -82,7 +85,7 @@ export async function musicQuery(kind: Kind, query: string, browse: boolean): Pr
 		const header = page.header;
 		if (header) {
 			const cover = header.is(YTNodes.MusicDetailHeader) ? header.thumbnails.at(-1) : header.thumbnail?.contents.at(-1);
-			parent = { title: header.title?.toString() ?? '', artist: header.is(YTNodes.MusicDetailHeader) ? header.author?.name ?? '' : header.strapline_text_one?.toString() ?? '' };
+      parent = { title: header.title?.toString() ?? '', albumId: query, artist: header.is(YTNodes.MusicDetailHeader) ? header.author?.name ?? '' : header.strapline_text_one?.toString() ?? '' };
 			collection = collectionEntry(query, kind, parent.title, parent.artist, cover?.url);
 		}
     resultKind = 'song';
@@ -116,7 +119,7 @@ export async function musicHome(): Promise<{ title: string; entries: Entry[] }[]
 			if (!item.is(YTNodes.MusicTwoRowItem) || !item.id) return [];
 			const artist = item.artists?.map((value) => value.name).join(', ') || item.author?.name || item.subtitle?.toString() || '';
 			if (item.item_type === 'song' && /^[\w-]{11}$/.test(item.id)) {
-				return [{ kind: 'song', id: item.id, title: item.title.toString(), artist, seconds: 0, cover: upgradeCoverUrl(item.thumbnail?.at(-1)?.url ?? item.thumbnail?.[0]?.url, 544), source: 'youtube' }];
+				return [{ kind: 'song', id: item.id, title: item.title.toString(), artist, ...songCredits(item.artists ?? (item.author ? [item.author] : undefined)), seconds: 0, cover: upgradeCoverUrl(item.thumbnail?.at(-1)?.url ?? item.thumbnail?.[0]?.url, 544), source: 'youtube' }];
 			}
 			if (!['album', 'playlist', 'artist'].includes(item.item_type)) return [];
 			return [{ kind: item.item_type === 'artist' ? 'artist' : 'album', id: item.id, title: item.title.toString(), artist, seconds: 0, cover: upgradeCoverUrl(item.thumbnail?.at(-1)?.url ?? item.thumbnail?.[0]?.url, 544), source: 'youtube', playlistId: item.item_type === 'playlist' ? item.id : undefined }];
@@ -266,7 +269,9 @@ async function recommendations(seed: string): Promise<Entry[]> {
 				source: "youtube",
 				title: row.title.toString(),
 				artist,
+				...songCredits(row.artists),
 				album: row.album?.name,
+				albumId: row.album?.id,
 				cover: upgradeCoverUrl(row.thumbnail.at(-1)?.url, 544),
 				seconds: row.duration?.seconds || 0,
 			});
@@ -297,11 +302,8 @@ async function recommendations(seed: string): Promise<Entry[]> {
 									kind: "song",
 									id: row.id,
 									title: row.title.toString(),
-									artist:
-										row.artists?.map((a) => a.name).join(", ") ||
-										row.author?.name ||
-										row.subtitle?.toString() ||
-										"",
+									artist: row.author?.name || row.subtitle?.toString() || "",
+									...songCredits(row.artists ?? (row.author ? [row.author] : undefined)),
 									seconds: 0,
 									cover: upgradeCoverUrl(
 										row.thumbnail?.at(-1)?.url ?? row.thumbnail?.[0]?.url,

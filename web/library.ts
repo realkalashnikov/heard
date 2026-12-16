@@ -187,7 +187,10 @@ export async function importFile(file: File, forTrack?: Entry): Promise<Entry> {
 		id: crypto.randomUUID(),
 		title: forTrack?.title || tags?.title || file.name.replace(/\.[^.]+$/, ""),
 		artist: forTrack?.artist || tags?.artist || "",
+		artists: forTrack?.artists ?? (forTrack?.artist ? undefined : tags?.artists?.map(name => ({ name }))),
+		artistId: forTrack?.artistId,
 		album: forTrack?.album || tags?.album,
+		albumId: forTrack?.albumId,
 		seconds: Math.round(duration ?? 0),
 		audioFormat: atmos ? 'ec3-joc' : undefined,
 	};

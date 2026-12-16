@@ -6,15 +6,18 @@ import {
 } from "./icons";
 import type { CSSProperties } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
-import { MixBadge } from "./mix-visual";
-import { Art } from "./music";
-import type { ActiveMix } from "./playback";
-import type { Page } from "./routes";
+import { MixArtwork, MixBadge } from "./mix-visual";
+import type { ActiveMix, QueueItem } from "./playback";
+import type { Page, Route } from "./routes";
 import { SeekSlider } from "./seek-slider";
+import { TrackCredits } from "./track-credits";
 import { TransportGlyph } from "./transport-glyph";
 
 type PlayerBarProps = {
-	track: Entry;
+	current: QueueItem;
+	next?: QueueItem;
+	previousTrack?: Entry;
+	onCredit: (route: Route) => void;
 	mix: ActiveMix | null;
 	page: Page;
 	playing: boolean;
@@ -37,7 +40,10 @@ type PlayerBarProps = {
 };
 
 export function PlayerBar({
-	track,
+	current,
+	next,
+	previousTrack,
+	onCredit,
 	mix,
 	page,
 	playing,
@@ -58,23 +64,19 @@ export function PlayerBar({
 	onToggleMute,
 	onChangeVolume,
 }: PlayerBarProps) {
+	const { track } = current;
 	return (
 		<section className="bar" aria-label="Player">
 			<output className="bar-mix">{mix && <MixBadge mix={mix} />}</output>
-			<button
-				type="button"
-				className="current"
-				onClick={onOpenStage}
-				aria-label={`Abrir Tocando agora: ${track.title}`}
-			>
-				<Art entry={track} />
+			<div className="current">
+				<MixArtwork current={current} next={next} previousTrack={previousTrack} mix={mix} compact />
 				<span className="names">
-					<b>{track.title}</b>
-					<small>
-						{loadingAudio ? "Carregando…" : track.artist || "Heard Music"}
-					</small>
+					<button type="button" className="show-stage" onClick={onOpenStage} aria-label={`Abrir Tocando agora: ${track.title}`}>
+						<b>{track.title}</b>
+					</button>
+					<TrackCredits track={track} navigate={onCredit} />
 				</span>
-			</button>
+			</div>
 
 			<div className="bar-transport">
 				<div className="buttons">

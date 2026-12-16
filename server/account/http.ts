@@ -14,7 +14,11 @@ export function catalogFavorite(value: unknown): Entry {
 	}
 	const identifier = (s: unknown) => typeof s === 'string' && /^[\w-]{3,100}$/.test(s) ? s : undefined;
 	const cover = typeof item.cover === 'string' && item.cover.length <= 1500 && /^https:\/\/(?:(?:lh\d|yt\d)\.googleusercontent\.com|i\.ytimg\.com)\//i.test(item.cover) ? item.cover : undefined;
-	return { source: 'youtube', kind, id, title: text(item.title), artist: text(item.artist), album: text(item.album) || undefined, cover,
+	const artists = Array.isArray(item.artists) ? item.artists.slice(0, 24).flatMap(person => {
+		const name = text(person?.name);
+		return name ? [{ name, id: identifier(person.id) }] : [];
+	}) : undefined;
+	return { source: 'youtube', kind, id, title: text(item.title), artist: text(item.artist), artists, album: text(item.album) || undefined, cover,
 		albumId: identifier(item.albumId), artistId: identifier(item.artistId), playlistId: identifier(item.playlistId),
 		licensedAudio: item.licensedAudio === 'stereo' || item.licensedAudio === 'stereo+atmos' ? item.licensedAudio : undefined,
 		seconds: Math.max(0, Math.min(86400, Number(item.seconds) || 0)) };

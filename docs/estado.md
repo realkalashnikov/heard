@@ -1,4 +1,10 @@
-# Estado da entrega · 15/12/2026
+# Estado da entrega · 16/12/2026
+
+## Capa e créditos no player
+
+No Edge com Vite local, `python -X utf8 scripts/check-player-credits.py --captures docs` clicou em **Tocar Que Tal, Marina Sena, Fleezus** e abriu **Marina Sena**, **Fleezus** (Tab e Enter) e **Vício Inerente** pela barra e pelo palco. Os 18 percursos em 1280 × 850, 390 × 844 e 320 × 740 voltaram ao mesmo deck. Em tela estreita, abrir as letras conservou os três links. A capa estabilizada mediu 624, 358 e 288 px, respectivamente. [Desktop](player-capa-1280.webp) · [celular](player-capa-390.webp) · [barra desktop](player-barra-1280.webp) · [barra móvel](player-barra-390.webp).
+
+Use `--url` com a busca publicada e sem `--captures` para verificar a navegação independentemente da disponibilidade de áudio. `scripts/check-que-tal.py` verifica o sinal em separado.
 
 ## Que Tal no pacote público para Windows
 

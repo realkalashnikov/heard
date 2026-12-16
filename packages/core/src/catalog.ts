@@ -5,6 +5,8 @@ export type Entry = {
   kind: Kind;
   title: string;
   artist: string;
+  /** Ordered credits. Keep artist for older queues, Media Session and scrobbles. */
+  artists?: { name: string; id?: string }[];
   seconds: number;
   cover?: string;
   album?: string;

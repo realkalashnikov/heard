@@ -4,9 +4,11 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 
 [Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)
 
-| Início e player flutuante | Tocando agora · capa e redução vocal |
+| Busca e player flutuante | Tocando agora · capa e créditos |
 | --- | --- |
-| ![Página inicial com barra de reprodução flutuante](docs/biblioteca.png) | ![Player em tela cheia com capa e controle Karaokê](docs/player-capa.png) |
+| ![Que Tal na barra com links para os artistas e para o álbum](docs/player-barra-1280.webp) | ![Capa de Vício Inerente ao lado dos créditos e dos controles](docs/player-capa-1280.webp) |
+
+**Explore os créditos.** Busque **Que Tal** na [Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=que+tal) ou no [Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) e selecione a faixa. Na [barra](docs/player-barra-390.webp), toque na capa ou no título para ampliar o player. Tanto na barra quanto em [Tocando agora](docs/player-capa-390.webp), toque em **Marina Sena**, **Fleezus** ou **Vício Inerente** para abrir a página correspondente. Use **Voltar** para retornar. Capturas no Edge local.
 
 | Letras em tela cheia | Automix · Transition Studio |
 | --- | --- |

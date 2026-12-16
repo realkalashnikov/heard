@@ -56,24 +56,26 @@ export function MixArtwork({
 	next,
 	previousTrack,
 	mix,
+	compact = false,
 }: {
 	current?: QueueItem;
 	next?: QueueItem;
 	previousTrack?: Entry;
 	mix: ActiveMix | null;
+	compact?: boolean;
 }) {
-	const progress = useMixProgress<HTMLDivElement>(mix);
+	const progress = useMixProgress<HTMLSpanElement>(mix);
 	const covers = [{ key: current?.key ?? "", track: current?.track, layer: "in" }];
 	if (mix) covers.unshift({ key: mix.from.key, track: previousTrack ?? mix.from.track, layer: "out" });
 	if (next?.track.cover && next.key !== mix?.from.key) covers.push({ ...next, layer: "preload" });
 	return (
-		<div ref={progress} className="now-art-wrap" data-mixing={mix ? true : undefined}>
+		<span ref={progress} className={compact ? "bar-art-wrap" : "now-art-wrap"} data-mixing={mix ? true : undefined}>
 			{covers.map(({ key, track, layer }) => (
-				<div key={key} className={`mix-cover-${layer}`} aria-hidden={layer !== "in" || undefined}>
-					<Art entry={track} large />
-				</div>
+				<span key={key} className={`mix-cover-${layer}`} aria-hidden={layer !== "in" || undefined}>
+					<Art entry={track} large={!compact} />
+				</span>
 			))}
 			{mix && <span className="mix-cover-wave" aria-hidden="true" />}
-		</div>
+		</span>
 	);
 }

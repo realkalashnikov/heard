@@ -92,7 +92,7 @@ export function Studio() {
 		readPreference("sidebar-collapsed", false),
 	);
 	const [nowLyrics, setNowLyrics] = useState(() =>
-		readPreference("now-lyrics", true),
+		readPreference("now-lyrics", false),
 	);
 	const [lyricPrefs, setLyricPrefs] = useState<LyricPrefs>(() => ({
 		...DEFAULT_LYRIC_PREFS,
@@ -837,7 +837,8 @@ export function Studio() {
 								setNowLyrics(next);
 								remember("now-lyrics", next);
 							}}
-							onNavigate={go}
+					onNavigate={go}
+					onCredit={navigate}
 							saved={Boolean(track && savedIds.has(track.id))}
 							onToggleSave={save}
 							onAddToQueue={(entry) => actions.add(entry)}
@@ -939,9 +940,12 @@ export function Studio() {
 				/>
 			)}
 
-			{!isStage && currentTrack && (
+			{!isStage && player.current && currentTrack && (
 				<PlayerBar
-					track={currentTrack}
+					current={{ ...player.current, track: currentTrack }}
+					next={upcoming}
+					previousTrack={outgoing && localById.get(outgoing.id)}
+					onCredit={navigate}
 					mix={player.mix}
 					page={page}
 					playing={playing}
