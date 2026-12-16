@@ -10,6 +10,8 @@ A hierarquia segue a direção visual do Música da Apple sobre a paleta do Hear
 
 **Créditos.** Na [barra](player-barra-1280.webp), o título e a capa abrem o palco. Cada artista e o álbum têm links próprios nos dois players. O foco segue a ordem dos créditos; uma linha comprida permite rolagem horizontal. Sem ID do catálogo, o link busca o nome na categoria correspondente.
 
+**Miniplayer.** O [vídeo flutuante](miniplayer-que-tal.webp) ocupa 200 × 200 px, o mínimo da API do YouTube. A barra de 34 px é a alça para arrastar com mouse ou toque. Setas movem em passos de 32 px; Enter troca o lado. O botão **+** amplia até 480 × 270 px. A posição relativa se mantém entre faixas e ao redimensionar. Diagnóstico e nova tentativa só aparecem em caso de problema.
+
 **Mixando** usa dois círculos inspirados no Listen: um se esvazia enquanto o outro se completa. O indicador aparece abaixo da régua em **Tocando agora** e acima da barra de reprodução nas telas que a exibem. A capa seguinte emerge do centro da anterior, expande com uma onda de luz e se acomoda. Com movimento reduzido, as capas trocam diretamente e os círculos ficam estáticos. [Captura desktop](player-mixando.png) · [captura móvel](mixando-mobile.png).
 
 Na [troca manual](troca-palco.webp), os círculos mostram **Automix** ou **Crossfade** durante a passagem de até 580 ms. A barra oferece anterior, pausa e próxima também no celular. A navegação muda a ocorrência imediatamente. Com **Sem intervalo**, Atmos ou sem dois sinais disponíveis a tempo, não há indicador de mistura.

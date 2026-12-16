@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Entry } from "../packages/core/src/catalog";
-import { X } from "./icons";
 import type { Transport, TransportEvent } from "./playback";
+import { YouTubeWindow } from "./youtube-window";
 
 type Api = { Player: typeof YT.Player };
 const sdk = window as Window & { YT?: Api; onYouTubeIframeAPIReady?: () => void };
@@ -59,7 +59,6 @@ type Props = {
 /** The official player remains visible and owns the transport for this occurrence. */
 export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave, onClose }: Props) {
 	const host = useRef<HTMLDivElement>(null);
-	const heading = useRef<HTMLHeadingElement>(null);
 	const latest = useRef({ volume, onEvent, onSave });
 	latest.current = { volume, onEvent, onSave };
 	const [message, setMessage] = useState("");
@@ -74,7 +73,6 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 	useEffect(() => {
 		const container = host.current;
 		if (!container) return;
-		heading.current?.focus({ preventScroll: true });
 		const element = document.createElement("div");
 		container.replaceChildren(element);
 		let player: YT.Player | undefined;
@@ -263,16 +261,12 @@ export function YouTubePlayer({ track, start, volume, controls, onEvent, onSave,
 		};
 	}, [controls, start, track, retry, retryManually]);
 
-	return <section className="official-player" aria-labelledby="official-title">
-		<header>
-			<div><small>Player do YouTube</small><h2 id="official-title" tabIndex={-1} ref={heading}>{track.title}</h2></div>
-			<button className="icon" type="button" onClick={onClose} aria-label="Fechar player do YouTube"><X /></button>
-		</header>
+	return <YouTubeWindow title={track.title} onClose={onClose}>
 		<div ref={host} className="official-video" />
-		<output>{message || "Use a régua e os controles do Heard ou do YouTube. Automix e redução vocal dependem do áudio direto."}</output>
-		<footer>
-			{message && <button type="button" className="pill" onClick={retryManually}>Tentar novamente</button>}
+		{message && <footer>
+			<output>{message}</output>
+			<button type="button" className="pill" onClick={retryManually}>Tentar novamente</button>
 			<a href={`https://music.youtube.com/watch?v=${track.id}`} target="_blank" rel="noreferrer">Abrir no YouTube Music</a>
-		</footer>
-	</section>;
+		</footer>}
+	</YouTubeWindow>;
 }

@@ -4,7 +4,7 @@
 
 | Fonte | Resultado para esta faixa |
 | --- | --- |
-| [YouTube Music](https://music.youtube.com/watch?v=c-sSVY8axz8) | A gravação tocou no [pacote público para Windows x64](estado.md#que-tal-no-pacote-público-para-windows), em Vite e no app de teste para Android. Na Vercel, o provedor exigiu sessão. Vídeo é escolha manual. |
+| [YouTube Music](https://music.youtube.com/watch?v=c-sSVY8axz8) | A gravação tocou no [pacote público para Windows x64](estado.md#que-tal-no-pacote-público-para-windows), em Vite e no app de teste para Android. Na Vercel, o provedor exigiu sessão. A web lembra a autorização do [miniplayer](estado.md#miniplayer-do-youtube) pelo dia ou pela aba. |
 | [TIDAL](https://tidal.com/track/289887156) | O catálogo público confirma os dois artistas e o mesmo ISRC. O player incorporado oferece login para reprodução integral. |
 | [Apple Music](https://music.apple.com/br/song/que-tal/1683025984) | A ficha identifica os dois artistas. O selo de Atmos encontrado pertence ao **álbum** e não identifica a mixagem da faixa. O [MusicKit](https://developer.apple.com/musickit/) requer credenciais de desenvolvedor e autorização de um assinante para reprodução integral. |
 | [Deezer](https://api.deezer.com/track/2243385947) | Mesma gravação e ISRC; a API pública fornece prévia. |

@@ -13,6 +13,7 @@ import type { SettingsTab } from "./routes";
 import type { Transition } from "./transition";
 import { exportProfileCode, importProfileCode, pullLocalProfile } from "./sync";
 import { APP_VERSION, checkForUpdates, type UpdateStatus } from "./updater";
+import { rememberYouTubeFallback, useYouTubeFallback } from "./youtube-fallback";
 
 export type BackdropMaterial = "mica" | "acrylic" | "mica-alt" | "none";
 
@@ -204,8 +205,12 @@ function AppearanceSettings({ theme, onTheme, backdrop, onBackdrop, mesh, onMesh
 }
 
 function PlaybackSettings({ transition, onTransition, skipPromotions, onSkipPromotions, sponsorCategories, onSponsorCategory, automix, onNotice }: Playback & { automix: Automix; onNotice: (message: string) => void }) {
+	const videoFallback = useYouTubeFallback();
 	return <section className="settings-card">
 		<h2>Reprodução</h2>
+		{!isTauri() && <Toggle label="Abrir miniplayer do YouTube se o áudio falhar"
+			hint="Tenta o áudio primeiro em cada faixa. Vale por hoje ou até você fechar esta aba, o que durar mais."
+			checked={videoFallback} onChange={rememberYouTubeFallback} />}
 		<label className="setting"><span>Transição</span>
 			<select className="select-field" value={transition} onChange={(event) => onTransition(event.target.value as Transition)}>
 				<option value="gapless">Sem intervalo</option><option value="crossfade">Crossfade (4 s)</option><option value="automix">Automix</option>

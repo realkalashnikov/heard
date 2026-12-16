@@ -930,6 +930,7 @@ export function Studio() {
 					track={track}
 					controls={player.controls}
 					onEvent={player.onEvent}
+					onStreamFailure={player.fallbackToVideo}
 					onStalledEffects={player.recoverStalledEffects}
 					onNotice={setNotice}
 					volume={effectiveVolume}
@@ -974,15 +975,16 @@ export function Studio() {
 				</div>
 			) : toastText && (
 				<div className="toast" data-error={Boolean(!notice && activeError)}>
-					<output>{toastText}{windowsDownload && " No app, busque a faixa de novo."}</output>
+					<output>{toastText}</output>
 					{!notice && activeError && track?.source === "youtube" && (
 						<>
+						{!isTauri() && <button type="button" className="pill accent" onClick={player.openOfficial}>Abrir vídeo do YouTube</button>}
+						<button type="button" className="pill" onClick={chooseRecording}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>
+						{!isTauri() && <small className="fallback-hint">Se o áudio falhar de novo, o vídeo abre sozinho hoje e enquanto esta aba estiver aberta. Altere em Ajustes → Reprodução.</small>}
 						{windowsDownload && (
-							<a className="pill accent" href={windowsDownload} target="_blank" rel="noreferrer">Baixar Heard para Windows x64</a>
+							<a href={windowsDownload} target="_blank" rel="noreferrer">Baixar Heard para Windows x64</a>
 						)}
-						<button type="button" className={windowsDownload ? "pill" : "pill accent"} onClick={chooseRecording}>{linkedFile ? 'Trocar arquivo desta faixa' : 'Usar meu arquivo desta faixa'}</button>
 						{linkedFile && <button type="button" className="text-link" onClick={returnToStream}>Voltar ao streaming</button>}
-						{!isTauri() && <button type="button" className="text-link" onClick={player.openOfficial}>Abrir vídeo do YouTube</button>}
 						<a
 							href={`https://music.youtube.com/watch?v=${track.id}`}
 							target="_blank"

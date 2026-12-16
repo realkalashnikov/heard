@@ -13,6 +13,7 @@ import type { SpatialOutput } from './atmos';
 import { readPreference, remember } from "./library";
 import { watchMediaClock } from './media-clock';
 import { directStreamFailure, streamNeedsSession, streamSessionFailure } from "./stream-failure";
+import { canUseYouTubeFallback, rememberYouTubeFallback } from "./youtube-fallback";
 import {
 	bpmMatchRate,
 	bufferedSeconds,
@@ -148,6 +149,7 @@ export type DeckProps = {
 	onStepMix: (mix: ActiveMix) => void;
 	track: Entry;
 	onEvent: (event: TransportEvent) => void;
+	onStreamFailure: (key: string) => boolean;
 	onStalledEffects: (key: string) => void;
 	onNotice?: (message: string) => void;
 	controls: React.RefObject<Transport | null>;
@@ -168,6 +170,7 @@ export function AudioDeck({
 	track,
 	controls,
 	onEvent,
+	onStreamFailure,
 	onStalledEffects,
 	onNotice,
 	volume,
@@ -190,6 +193,7 @@ export function AudioDeck({
 	plan.current = { next, transition, onAdvance, onMix, onMixEnd, onStepMix };
 	const latest = useRef({
 		onEvent,
+		onStreamFailure,
 		onStalledEffects,
 		onNotice,
 		volume,
@@ -199,6 +203,7 @@ export function AudioDeck({
 	});
 	latest.current = {
 		onEvent,
+		onStreamFailure,
 		onStalledEffects,
 		onNotice,
 		volume,
@@ -677,7 +682,7 @@ export function AudioDeck({
 			sponsorRequest?.abort();
 			cancelHandoff();
 			finishFade(true);
-			needsGesture = false;
+			if (needsGesture) return emit("paused");
 			if (deck.source === 'file') {
 				emit("error", deck.atmos ? "Este dispositivo não conseguiu reproduzir o arquivo Dolby Atmos (E-AC-3 JOC)." : "Arquivo ausente ou formato não suportado neste dispositivo.");
 				return;
@@ -685,6 +690,12 @@ export function AudioDeck({
 			if (deck.source === 'licensed') {
 				emit('error', 'Não foi possível tocar a edição da distribuidora neste dispositivo.');
 				return;
+			}
+			// A paused preload must never open a video. Skip the diagnostic HEAD when
+			// the listener already chose what to do with a failed catalog stream.
+			if (deck.source === "stream" && !isTauri() && audio.src && canUseYouTubeFallback()) {
+				if (!wantsPlayback) return emit("paused");
+				if (latest.current.onStreamFailure(itemKey)) return;
 			}
 			if (isTauri() || !audio.src || !wantsPlayback) {
 				emit("error", directStreamFailure);
@@ -909,7 +920,8 @@ export function useQueue() {
 	const [deckAttempt, setDeckAttempt] = useState(0);
 	const [official, setOfficial] = useState<{ key: string; position: number; playing: boolean } | null>(() => {
 		const saved = readSession();
-		return !isTauri() && saved?.videoChoice === "youtube" ? { key: saved.key, position: saved.position, playing: saved.playing } : null;
+		return !isTauri() && saved?.videoChoice === "youtube" && canUseYouTubeFallback()
+			? { key: saved.key, position: saved.position, playing: saved.playing } : null;
 	});
 	const [shuffle, setShuffle] = useState(() =>
 		readPreference("shuffle", false),
@@ -1135,15 +1147,18 @@ export function useQueue() {
 		});
 	}
 
-	function openOfficial() {
-		if (isTauri() || current?.track.source !== "youtube" || !/^[\w-]{11}$/.test(current.track.id)) return;
+	function openOfficial(automatic = false) {
+		if (isTauri() || current?.track.source !== "youtube" || !/^[\w-]{11}$/.test(current.track.id)) return false;
+		if (!automatic) rememberYouTubeFallback(true);
 		const position = controls.current?.position() ?? state.position;
 		controls.current?.pause();
 		pendingRestore = null;
 		const start = { key, position, playing: true };
 		writeSession({ ...start, videoChoice: "youtube" });
 		setState({ status: "loading", position, duration: state.duration });
+		setMix(null);
 		setOfficial(start);
+		return true;
 	}
 
 	function closeOfficial() {
@@ -1159,7 +1174,8 @@ export function useQueue() {
 		queue,
 		deckAttempt,
 		official: official?.key === key ? official : null,
-		openOfficial,
+		openOfficial: () => openOfficial(),
+		fallbackToVideo: (failedKey: string) => failedKey === key && !official && openOfficial(true),
 		retryAudio,
 		recoverStalledEffects: (stalledKey: string) => {
 			if (stalledKey === key && controls.current?.wantsPlayback()) retryAudio(true, true);

@@ -1,5 +1,11 @@
 # Estado da entrega · 16/12/2026
 
+## Miniplayer do YouTube
+
+**Edge, interface Vite em `localhost` e API da Vercel.** Ao clicar em **Tocar Que Tal, Marina Sena, Fleezus** e autorizar o vídeo, o iframe `c-sSVY8axz8` identificou a gravação de 190,021 s. O contador de áudio decodificado foi de 79.117 bytes a 4,608 s para 277.857 a 16,447 s, inclusive durante o [arraste](miniplayer-lado.webp). Depois da régua: 747.611 a 95,374 s e 868.384 a 102,797 s. A mesma ocorrência voltou pausada em 103,166 s após recarga e retomou de 123.785 bytes a 110,186 s até 155.852 a 112,039 s. No fim natural, o pedido de áudio de **Doçura** foi seguido do iframe `nIbD3qHpOR8` com 76.433 bytes de áudio a 3,562 s, na posição escolhida e sem outra pergunta. Essas medições são do decodificador de vídeo, não de streaming direto.
+
+Na interface local em `127.0.0.1` com a mesma API, o YouTube recusou a incorporação e o contador ficou em zero. Nesse ambiente conferimos o aviso, a tentativa de áudio antes de cada vídeo, as setas, a expansão, a largura de 390 px, **Fechar → Próxima** em pausa e a [desativação](miniplayer-ajustes.webp). Com a data de ontem simulada em `localhost`, a aba original conservou a escolha sem renovar a data; uma nova aba pediu autorização.
+
 ## Troca rápida entre duas faixas
 
 Com a playlist de exemplo e o catálogo no Edge/Vite, medimos o sinal no nó de saída de cada deck a cada 20 ms durante a curva de 580 ms. Valores de RMS acima de 0,001 em ambos os decks contam como sobreposição. Medimos também a saída da nova ocorrência após a pausa da antiga.
@@ -11,6 +17,8 @@ Com a playlist de exemplo e o catálogo no Edge/Vite, medimos o sinal no nó de 
 | [Próxima em 390 px](troca-celular.webp) · Que Tal → Por Supuesto | 25 | 0,07398 / 0,01601 |
 
 `python -X utf8 scripts/check-spotify-mix.py --url http://127.0.0.1:5173/integracoes/spotify --catalog --steps docs` também verificou troca em pausa e avanço duplo até a segunda ocorrência de **Que Tal**. Com `bun run build` e `python -X utf8 scripts/check-spotify-mix.py --steps docs`, dois FLACs de teste deram 28, 29 e 28 janelas simultâneas. A medição é do grafo Web Audio. Ela não avalia preferência musical.
+
+Após publicar `f290f4b`, os dois FLACs deram 29, 28 e 29 janelas simultâneas no palco, na barra e no celular, respectivamente, em cada site (Vercel e Pages). Pausa e avanço duplo passaram nos dois.
 
 ## Capa e créditos no player
 
