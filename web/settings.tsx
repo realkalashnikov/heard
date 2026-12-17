@@ -26,7 +26,7 @@ const tabs = [
 	{ id: "updates", label: "Atualizações" },
 ] as const;
 
-type Appearance = {
+type Appearance = ReturnType<typeof import('./ambient-motion').useAmbientMotion> & {
 	theme: string;
 	onTheme: (theme: string) => void;
 	backdrop: BackdropMaterial;
@@ -190,7 +190,7 @@ function ProfileTransfer({ available, onNotice }: { available: boolean | null; o
 	);
 }
 
-function AppearanceSettings({ theme, onTheme, backdrop, onBackdrop, mesh, onMesh, showBackdrop }: Appearance) {
+function AppearanceSettings({ theme, onTheme, backdrop, onBackdrop, mesh, onMesh, showBackdrop, motion, onMotion }: Appearance) {
 	return <section className="settings-card">
 		<h2>Aparência</h2>
 		<label className="setting"><span>Tema</span>
@@ -204,6 +204,10 @@ function AppearanceSettings({ theme, onTheme, backdrop, onBackdrop, mesh, onMesh
 			</select>
 		</label>}
 		<Toggle label="Fundo da capa" hint="Usa as cores da capa no player." checked={mesh} onChange={onMesh} />
+		{mesh && <label className="setting"><span>Movimento do fundo<small>Automático poupa recursos em dispositivos modestos. A redução de movimento do sistema tem prioridade.</small></span>
+			<select className="select-field" value={motion} onChange={e => onMotion(e.target.value as typeof motion)}>
+				<option value="auto">Automático</option><option value="still">Estático</option><option value="drift">Flutuar</option><option value="music">Pulsar com a música</option>
+			</select></label>}
 	</section>;
 }
 

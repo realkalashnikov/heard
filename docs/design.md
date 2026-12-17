@@ -1,5 +1,7 @@
 # Player, letras e perfil
 
+Barra compacta de 64 px no desktop e 60 px no celular; atalhos secundários no menu da faixa. O fundo musical transforma a camada de gradientes a 8 amostras/s conforme RMS e, quando disponível em cache, BPM e tonalidade estimados. Sem análise extra nem novo caminho de áudio. Em pausa, aba oculta ou redução de movimento, o fundo fica estático. Automático também evita movimento com economia de dados, até quatro núcleos lógicos ou memória reportada de até 4 GB.
+
 Na barra compacta o coração fica junto aos créditos; a régua sobe para a borda superior em até 700 px. Modos de fila e atalhos secundários cedem espaço em larguras menores. O menu da faixa abre acima da barra.
 
 Em **Tocando agora**, o quadrado e os controles compartilham largura no desktop. Com letra, cada coluna ocupa aproximadamente metade da área útil. A capa usa até 43,5% da altura e o título começa cerca de 27 px abaixo dela em 1536 × 999. No celular sem letras, a capa ocupa até 63% da largura e os controles 83%; o intervalo até o título diminui em telas baixas. A letra compacta recupera nitidez com foco ou ponteiro. Escape fecha primeiro o diálogo de créditos.

@@ -19,6 +19,7 @@ import {
 	type SponsorCategory,
 } from "../packages/core/src/sponsorblock";
 import { useArtworkTheme } from "./artwork";
+import { useAmbientMotion } from './ambient-motion';
 import {
 	importFile,
 	type ImportedPlaylist,
@@ -401,7 +402,7 @@ export function Studio() {
 
 	useEffect(() => {
 		if (!notice) return;
-		const timer = setTimeout(() => setNotice(""), 3800);
+		const timer = setTimeout(() => setNotice(""), 8000);
 		return () => clearTimeout(timer);
 	}, [notice]);
 
@@ -692,6 +693,7 @@ export function Studio() {
 	const chrome = { windowControls, onBack: closeStage };
 
 	return (
+	const ambientMotion = useAmbientMotion(track, playing && !player.official, isStage, mesh);
 		<div
 			className={`studio ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${isStage ? "is-stage" : ""}`}
 			data-has-track={Boolean(track)}
@@ -708,7 +710,7 @@ export function Studio() {
 					: undefined
 			}
 		>
-			{!isStage && (
+			{!isStage && mesh && (
 				<div className="app-ambient" aria-hidden="true">
 					{(stageTheme?.blurThumb || stageTheme?.thumb) && (
 						<img
@@ -896,7 +898,7 @@ export function Studio() {
 							onTab={(tab) => navigate({ page: "settings", tab }, { scroll: false })}
 							appearance={{
 								theme, onTheme: setTheme, backdrop, onBackdrop: setBackdrop,
-								mesh, showBackdrop: windowsBackdrop,
+								mesh, ...ambientMotion, showBackdrop: windowsBackdrop,
 								onMesh: (enabled) => { setMesh(enabled); remember("mesh", enabled); },
 							}}
 							playback={{

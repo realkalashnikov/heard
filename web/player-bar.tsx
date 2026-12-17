@@ -1,5 +1,5 @@
 import {
-	DotsThree, Heart, Repeat, RepeatOnce, Shuffle, Faders,
+	DotsThree, Heart,
 	ListBullets,
 	SpeakerHigh,
 	SpeakerSlash,
@@ -75,7 +75,6 @@ export function PlayerBar({
 	onChangeVolume,
 }: PlayerBarProps) {
 	const { track } = current;
-	const RepeatIcon = repeat === 'one' ? RepeatOnce : Repeat;
 	const [saving, setSaving] = useState(false);
 	const start = useRef<{x:number;y:number} | null>(null);
 	const menu = useRef<HTMLDivElement>(null);
@@ -107,6 +106,8 @@ export function PlayerBar({
 				</button>
 				<button className="icon bar-options" type="button" popoverTarget="bar-actions" aria-label="Mais opções da faixa"><DotsThree/></button>
 				<div popover="auto" id="bar-actions" ref={menu} className="bar-actions">
+					<button type="button" aria-pressed={shuffle} onClick={onToggleShuffle}>Aleatório · {shuffle ? 'Sim' : 'Não'}</button>
+					<button type="button" onClick={onCycleRepeat}>Repetir · {repeat === 'one' ? 'Faixa' : repeat === 'all' ? 'Fila' : 'Não'}</button>
 					{([['Adicionar à fila',onAdd],['Transition Studio',onStudio],['Abrir Tocando agora',onOpenStage]] as const).map(([text, action]) =>
 						<button key={text} type="button" onClick={() => { menu.current?.hidePopover(); action(); }}>{text}</button>)}
 				</div>
@@ -114,7 +115,6 @@ export function PlayerBar({
 
 			<div className="bar-transport">
 				<div className="buttons">
-					<button type="button" className="icon bar-mode" aria-label="Ordem aleatória" aria-pressed={shuffle} onClick={onToggleShuffle}><Shuffle/></button>
 					<button
 						type="button"
 						className="icon"
@@ -149,7 +149,6 @@ export function PlayerBar({
 					>
 						<TransportGlyph name="next" />
 					</button>
-					<button type="button" className="icon bar-mode" aria-label={repeat === 'one' ? 'Repetir faixa' : 'Repetir fila'} aria-pressed={repeat !== 'off'} onClick={onCycleRepeat}><RepeatIcon/></button>
 				</div>
 				<div className="timeline bar-progress">
 					<span>{clock(position)}</span>
@@ -159,7 +158,6 @@ export function PlayerBar({
 			</div>
 
 			<div className="bar-right">
-				<button type="button" className="icon bar-studio" aria-label="Transition Studio" title="Transition Studio" onClick={onStudio}><Faders/></button>
 				<button
 					type="button"
 					className="icon lyrics-shortcut"

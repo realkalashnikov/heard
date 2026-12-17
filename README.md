@@ -1,5 +1,7 @@
 # Heard
 
+**[Barra compacta](docs/short1280.webp)** · [Celular](docs/short390.webp) · [Fundo da capa](docs/mesh.webp) · [Ajustes](https://realkalashnikov-heard.vercel.app/ajustes). O menu `…` reúne repetição, aleatório, fila e estúdio. Em Aparência, escolha movimento automático, estático, flutuante ou musical.
+
 **[Ouvir localmente](http://localhost:4191/)** · Edições no código não recarregam a aba automaticamente. Atualize a página para receber mudanças. [Barra durante o teste silencioso no Edge](docs/player-estavel.webp).
 
 **Barra de reprodução** · [Desktop](docs/controles-1280.webp) · [Celular](docs/controles-390.webp) · [Abrir o Heard](https://realkalashnikov.github.io/heard/). O coração salva a faixa; no desktop, alterne a ordem e a repetição ou abra o estúdio. No celular, deslize sobre o título para trocar de faixa ou para cima para expandir.

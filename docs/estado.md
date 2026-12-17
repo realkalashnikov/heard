@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**Controles e mesh.** [Edge 1280](short1280.webp), [390](short390.webp) e [fundo](mesh.webp). Menu de modos aberto por clique. Com redução de movimento desligada em fixture RMS 0,12 a transformação chegou a escala 1,136. Não comprova sincronismo musical real ou desempenho em hardware modesto.
+
 **Estabilidade na 4191.** Recarga do Vite desativada por padrão (`HEARD_HMR=1` reativa no desenvolvimento). [Edge, Geme Baixo](player-estavel.webp): 87,01 → 128,75 s enquanto o código era editado, elemento mudo e grafo desconectado da saída. Nenhum evento de pausa ou erro observado; causa do aviso relatado pelo usuário não confirmada.
 
 **Barra compacta.** No Edge local, sessão isolada e pausada, Geme Baixo mudou para favorita no clique. [1280](controles-1280.webp) e [390](controles-390.webp). Medidas da barra entre 320 e 1280 px sem estouro externo. Love da conta agora aguarda persistência antes de chamar Last.fm; sincronização real e gestos físicos ainda pendentes.

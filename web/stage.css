@@ -65,6 +65,13 @@
 	opacity: 0.78;
 }
 
+:is(.app-ambient-orbs,.stage-bg-orbs)[data-motion="still"] > span { animation: none; will-change: auto; }
+:is(.app-ambient-orbs,.stage-bg-orbs)[data-motion="music"] { transition: transform .32s ease-out; }
+:is(.app-ambient-orbs,.stage-bg-orbs)::before {
+	content: ''; position: absolute; inset: -12%;
+	background: radial-gradient(ellipse 46% 60% at 32% 65%, var(--c4,transparent),transparent),radial-gradient(ellipse 55% 50% at 72% 32%,var(--c2,transparent),transparent);
+	opacity: .52;
+}
 .stage-orb {
 	position: absolute;
 	border-radius: 50%;

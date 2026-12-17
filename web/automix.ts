@@ -861,9 +861,20 @@ export function planMixLocal(tail: TrackFeatures, head: TrackFeatures, model?: A
 	};
 }
 
+function profileKey(entry: Entry) {
+	const fileId = entry.source === 'local' ? entry.id : linkedFileId(entry.id);
+	return fileId ? `local:${fileId}` : `${entry.licensedAudio ? 'licensed' : entry.source}:${entry.id}`;
+}
+
+export function cachedMood(entry: Entry) {
+	const profile = profiles.get(profileKey(entry));
+	if (!profile) return;
+	return { bpm: profile.head.bpm, ...detectCamelotKey(profile.head.chroma) };
+}
+
 export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 	const fileId = entry.source === 'local' ? entry.id : linkedFileId(entry.id);
-	const key = fileId ? `local:${fileId}` : `${entry.licensedAudio ? 'licensed' : entry.source}:${entry.id}`;
+	const key = profileKey(entry);
 	const cached = profiles.get(key);
 	if (cached) {
 		profiles.delete(key);
