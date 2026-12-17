@@ -42,6 +42,10 @@ export type DiscordActivityHints = {
 	lastfmUser?: string;
 	queueCount?: number;
 	detailTitle?: string;
+	confirmedSearch?: string;
+	jamCount?: number;
+	jamHost?: boolean;
+	mixingFrom?: string;
 };
 
 export function useDiscord(
@@ -92,7 +96,7 @@ export function useDiscord(
 		});
 	}, []);
 
-	const { page, karaokeActive, lastfmUser, queueCount, detailTitle } = hints;
+	const { page, karaokeActive, lastfmUser, queueCount, detailTitle, confirmedSearch, jamCount, jamHost, mixingFrom } = hints;
 
 	useEffect(() => {
 		if (!supported || (!active && request.id === 0)) {
@@ -114,6 +118,7 @@ export function useDiscord(
 							lastfmUser,
 							queueCount,
 							detailTitle,
+							confirmedSearch, jamCount, jamHost, mixingFrom,
 							sessionStart: sessionStart.current,
 						},
 						scopes,
@@ -184,6 +189,7 @@ export function useDiscord(
 		lastfmUser,
 		queueCount,
 		detailTitle,
+		confirmedSearch, jamCount, jamHost, mixingFrom,
 		request,
 	]);
 
@@ -352,8 +358,9 @@ export function DiscordSettings({
 				<div className="service-list">
 					{DISCORD_SCOPE_META.map((item) => (
 						<label className="setting" key={item.key}>
-							<span>{item.label}</span>
+							<span>{item.label}<small>{item.hint}</small></span>
 							<input type="checkbox" className="switch" role="switch" aria-checked={presence.scopes[item.key]}
+								disabled={item.key === 'searchTerm' && !presence.scopes.search}
 								checked={presence.scopes[item.key]}
 								onChange={() => presence.toggleScope(item.key)} />
 						</label>

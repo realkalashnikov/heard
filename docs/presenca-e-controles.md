@@ -2,6 +2,8 @@
 
 ## Discord no navegador
 
+**Mostrar no perfil** separa a aba Buscar do termo confirmado. O texto só entra com os dois controles ligados e após Enter ou seleção de resultado. Editar a busca ou sair da aba limpa a confirmação. Jam e termo começam desligados. Jam indica o papel e a contagem, sem nomes nem código. A transição tem prioridade sobre busca e Jam. Sem permissão de música, a mistura não envia nomes de faixas. Ajustes não tem atividade própria. [Painel](discord-atividades.webp).
+
 No desenvolvimento, use `http://127.0.0.1:4191` para manter a origem da sessão e do PKCE. Conta e presença usam a API e o WebSocket da Vercel; o callback registrado continua na Vercel e devolve o navegador à origem inicial. As demais portas de teste não herdam a autorização. A mídia continua no servidor local. [Serviço disponível antes de autorizar](discord-servico.webp).
 
 1. Abra **Discord** no [Pages](https://realkalashnikov.github.io/heard/?tela=integracoes/discord) ou na [Vercel](https://realkalashnikov-heard.vercel.app/integracoes/discord). Clique em **Conectar Discord** e autorize no navegador com a conta de quem vai ouvir. O aplicativo do Discord pode ficar fechado.

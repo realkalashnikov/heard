@@ -207,7 +207,13 @@ export function Studio() {
 			playlistId: route.kind === "album" && route.id.startsWith("VL") ? route.id : undefined,
 		} : undefined;
 	const lastfm = useLastfm(player.current?.key, track, player.state);
+	const [confirmedSearch, setConfirmedSearch] = useState('');
+	const [jamInfo, setJamInfo] = useState({ jamCount: 0, jamHost: false });
+	useEffect(() => { if (page !== 'search') setConfirmedSearch(''); }, [page]);
 	const discord = useDiscord(player.current?.key, track, player.state, {
+		...jamInfo,
+		confirmedSearch: confirmedSearch === query ? query : undefined,
+		mixingFrom: player.mix?.from.track.title,
 		page: page === "playlist" ? "library" : page === "playing" && nowLyrics ? "lyrics" : page,
 		karaokeActive: !player.official && !atmos && vocalLevel < 0.85,
 		lastfmUser: lastfm.account?.user,
@@ -254,6 +260,8 @@ export function Studio() {
 		},
 	});
 
+	const jamCount = jam.room?.members.length ?? 0;
+	useEffect(() => { setJamInfo({ jamCount, jamHost: jam.isHost }); }, [jamCount, jam.isHost]);
 	useMediaSession(player);
 
 	useEffect(() => {
@@ -468,6 +476,7 @@ export function Studio() {
 	}
 
 	function open(entry: Entry) {
+		if (page === 'search' && results.entries.includes(entry)) setConfirmedSearch(query);
 		if (entry.kind === "song") {
 			player.append(entry, true);
 			return;
@@ -483,6 +492,7 @@ export function Studio() {
 
 	function submitSearch(value: string, resultKind = kind) {
 		const term = value.trim().slice(0, 180);
+		if (page === 'search') setConfirmedSearch(term);
 		navigate({ page: "search", query: term, kind: resultKind }, { scroll: page !== "search" });
 		if (!term || searchHistory[0] === term) return;
 		const comparable = term.toLocaleLowerCase("pt-BR");
@@ -743,7 +753,7 @@ export function Studio() {
 
 					{page === "search" && (
 						<SearchView field={search} text={text} query={query} kind={kind} results={results} recent={searchHistory} actions={actions}
-							onText={(query) => navigate({ page: "search", query, kind }, { replace: true, scroll: false })}
+							onText={(query) => { setConfirmedSearch(''); navigate({ page: "search", query, kind }, { replace: true, scroll: false }); }}
 							onKind={(kind) => navigate({ page: "search", query: text, kind }, { scroll: false })}
 							onSubmit={submitSearch} onExplore={exploreTerm}
 							onClearRecent={() => { setSearchHistory([]); remember("search-history", []); }} />

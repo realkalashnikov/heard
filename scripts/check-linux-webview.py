@@ -207,7 +207,7 @@ def main(binary, has_sdk, screenshot, temp):
             wait = WebDriverWait(driver, 35)
             link = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '.rail a[aria-label="Discord"]'))
             link.click()
-            wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.discord-page [role="switch"]')) == 8)
+            wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.discord-page [role="switch"]')) == 11)
             status = driver.execute_async_script('''const done=arguments[0];
                 window.__TAURI_INTERNALS__.invoke('discord_status').then(s=>done({available:s.available,connected:s.connected}),()=>done(null));''')
             assert status == {'available': has_sdk, 'connected': False}, status
@@ -216,7 +216,7 @@ def main(binary, has_sdk, screenshot, temp):
             assert ('Conectar Discord' if has_sdk else 'SDK ausente') in panel.text
             driver.execute_async_script('const done=arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done(true)))')
             assert driver.save_screenshot(screenshot)
-            print('WebView Linux do pacote: oito atividades; SDK disponível:', has_sdk, '; conta desconectada.')
+            print('WebView Linux do pacote: onze controles; SDK disponível:', has_sdk, '; conta desconectada.')
             if sink:
                 # The driver and this tagged file live on the same runner.
                 driver.file_detector = UselessFileDetector()

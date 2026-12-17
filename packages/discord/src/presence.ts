@@ -17,6 +17,9 @@ export type DiscordScopes = {
 	lyrics: boolean;
 	queue: boolean;
 	search: boolean;
+	searchTerm: boolean;
+	jam: boolean;
+	mixing: boolean;
 	browsing: boolean;
 };
 
@@ -28,6 +31,9 @@ export const DEFAULT_DISCORD_SCOPES: DiscordScopes = {
 	lyrics: true,
 	queue: true,
 	search: true,
+	searchTerm: false,
+	jam: false,
+	mixing: true,
 	browsing: true,
 };
 
@@ -69,8 +75,11 @@ export const DISCORD_SCOPE_META: ReadonlyArray<{
 	{
 		key: "search",
 		label: "Buscando músicas",
-		hint: "Exibe que você está explorando o catálogo (sem expor sua busca).",
+		hint: "Mostra a aba Buscar, inclusive enquanto você ouve música.",
 	},
+	{ key: 'searchTerm', label: 'Termo pesquisado', hint: 'Com a busca ativa, mostra o texto confirmado com Enter ou ao abrir um resultado. Não mostra a digitação.' },
+	{ key: 'jam', label: 'Jam', hint: 'Mostra a sala, seu papel e o número de pessoas, sem nomes ou código de convite.' },
+	{ key: 'mixing', label: 'Mixando agora', hint: 'Indica uma transição em andamento e, com música ativada, as duas faixas.' },
 	{
 		key: "browsing",
 		label: "Navegação geral",
@@ -88,6 +97,10 @@ export type AppPresenceContext = {
 	lastfmUser?: string;
 	queueCount?: number;
 	detailTitle?: string;
+	confirmedSearch?: string;
+	jamCount?: number;
+	jamHost?: boolean;
+	mixingFrom?: string;
 	sessionStart?: number;
 };
 
@@ -121,7 +134,20 @@ export function buildActivity(
 		? Math.floor(ctx.sessionStart / 1000)
 		: Math.floor(now / 1000);
 
-	// 1. Active playback always takes priority (enriched by Studio / Karaoke / Lyrics if enabled)
+	const term = scopes.searchTerm && ctx.confirmedSearch?.trim().replace(/\s+/g, ' ').slice(0, 80);
+	const jam = ctx.jamCount ? `${ctx.jamHost ? 'Organizando' : 'Em'} uma Jam · ${ctx.jamCount} ${ctx.jamCount === 1 ? 'pessoa' : 'pessoas'}` : 'Explorando Jam';
+	const context = ctx.mixingFrom && scopes.mixing ? 'Mixando agora'
+		: ctx.page === 'search' && scopes.search ? term ? `Buscando “${term}”` : 'Na aba Buscar'
+		: scopes.jam && (ctx.jamCount || ctx.page === 'jam') ? jam : '';
+	if (context) {
+		if (ctx.playing && ctx.track && scopes.music) {
+			const base = listening(ctx.track, ctx.position, ctx.duration, now);
+			return { ...base, artist: `${context} · ${base.artist}`,
+				title: ctx.mixingFrom && scopes.mixing ? `${ctx.mixingFrom.slice(0, 40)} → ${base.title}` : base.title };
+		}
+		return { title: context, artist: ctx.page === 'search' && scopes.search && !ctx.mixingFrom ? 'Explorando o catálogo' : 'Heard', album: '', start: since, end: 0 };
+	}
+	if (!scopes.music) ctx = { ...ctx, track: undefined };
 	if (ctx.playing && ctx.track && scopes.music) {
 		const base = listening(ctx.track, ctx.position, ctx.duration, now);
 		if (ctx.page === "mix" && scopes.studio) {
@@ -196,16 +222,6 @@ export function buildActivity(
 					: "Montando próxima sequência",
 			album: "Heard",
 			cover: httpsCover(ctx.track?.cover),
-			start: since,
-			end: 0,
-		};
-	}
-
-	if (ctx.page === "search" && scopes.search) {
-		return {
-			title: "Pesquisando músicas",
-			artist: "Explorando o catálogo",
-			album: "Heard",
 			start: since,
 			end: 0,
 		};

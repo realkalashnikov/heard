@@ -129,7 +129,7 @@ def check(page, dist):
     navigate('Discord')
     page.get_by_role('switch', name='Explorando o Last.fm').uncheck()
     navigate('Buscar')
-    until(lambda: latest('Pesquisando músicas'), 'Atividade de busca')
+    until(lambda: latest('Na aba Buscar'), 'Atividade de busca')
     navigate('Last.fm')
     until(lambda: publications[-1] is None, 'Limpar com Last.fm desabilitado')
     navigate('Buscar')
