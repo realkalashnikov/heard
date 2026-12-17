@@ -1,5 +1,7 @@
 # Player, letras e perfil
 
+Em **Tocando agora**, o quadrado e os controles compartilham largura no desktop. Com letra, cada coluna ocupa aproximadamente metade da área útil. A capa usa até 43,5% da altura e o título começa cerca de 27 px abaixo dela em 1536 × 999. No celular sem letras, a capa ocupa até 63% da largura e os controles 83%; o intervalo até o título diminui em telas baixas. A letra compacta recupera nitidez com foco ou ponteiro. Escape fecha primeiro o diálogo de créditos.
+
 O rosa do ícone Heard (`#ab214c`) identifica ações e seleções na interface sobre um fundo vivo translúcido derivado da capa atual em `.app-ambient` (paleta de 4 cores extraída por quadrantes em `64×64` + bitmap pré-suavizado `16×16` em canvas, sem filtros `blur()` pesados por quadro na GPU). Barra lateral, dock flutuante inferior e overlays fixos usam vidro fosco leve (`backdrop-filter: blur(14px–18px)`), enquanto cartões e listas roláveis usam superfícies translúcidas puras para manter 60–120 fps inclusive com `prefers-reduced-motion`.
 
 A hierarquia segue a direção visual do Música da Apple sobre a paleta do Heard: SF Pro quando disponível, fontes de sistema como fallback e ícones SVG próprios. **Buscar**, **Biblioteca** e os destinos de reprodução ficam na navegação principal. **Jam**, **Last.fm**, **Discord** e **Spotify** têm páginas próprias, acessíveis pela lateral no desktop e pelo menu **Mais** no celular.

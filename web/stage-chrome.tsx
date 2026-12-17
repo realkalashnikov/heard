@@ -8,7 +8,7 @@ export function StageChrome({ onBack, windowControls }: {
 	useEffect(() => {
 		backButton.current?.focus({ preventScroll: true });
 		function onKeyDown(event: KeyboardEvent) {
-			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (event.key !== "Escape" || event.defaultPrevented || document.querySelector('dialog[open]')) return;
 			if (event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), textarea, select")) return;
 			event.preventDefault();
 			onBack();

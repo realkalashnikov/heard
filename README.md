@@ -1,5 +1,9 @@
 # Heard
 
+**Tocando agora** · [Vercel](https://realkalashnikov-heard.vercel.app/tocando) · [Pages](https://realkalashnikov.github.io/heard/?tela=tocando). Com uma faixa na fila, abra a capa da barra e use **Alternar letras**. [Tudo Seu no desktop](docs/palco-tudo-seu.webp) · [Picolé no celular](docs/palco-picole.webp) · [Geme Baixo no celular](docs/palco-geme-baixo.webp). Prévias de layout com reprodução pausada.
+
+![Tudo Seu com capa e controles à esquerda e letra sincronizada à direita](docs/palco-tudo-seu.webp)
+
 Está com o Heard aberto na `5198` ou `5329`? [Abra o Discord na porta fixa](http://127.0.0.1:4191/integracoes/discord). O [aviso na aba antiga](docs/discord-porta-antiga.webp) abre a integração em outra aba. A sessão e a fila são próprias de cada origem.
 
 **No celular**, toque nos créditos da barra ou de **Tocando agora** para escolher um artista, abrir o álbum ou ampliar a capa. [Buscar Geme Baixo na Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=gem+baixo) · [Buscar no Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=gem+baixo).
