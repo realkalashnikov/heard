@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**Discord local.** GET HTML para localhost:4191/integracoes/discord respondeu 307 para 127.0.0.1:4191. [Edge isolado](discord-prioridade.webp) seguiu o alias e mostrou Conectar Discord. Testes do construtor confirmaram prioridade musical e seta; observação por outra conta ainda pendente.
+
 **Automix na 4191.** O endpoint local retornava 503. [No Edge com armazenamento isolado](automix-4191.webp), `followCommunity` aceitou a versão `da231960` da Vercel, sem envio. [Treino 50165693285](https://github.com/realkalashnikov/heard/actions/runs/50165693285): corte 0; ainda sem avaliações humanas.
 
 **Retomada parcial no servidor web.** Referência: [NodeLink, transmissão por blocos](https://github.com/PerformanC/NodeLink/blob/dev/src/sources/youtube/YouTube.ts#L5016-L5253). Fixtures verificaram retomada no byte faltante, redução do intervalo e recomposição dos cabeçalhos. [Edge local](geme-intervalos.webp): cinco intervalos contíguos de Geme Baixo, 243,692 s offline. FFmpeg decodificou Geme Baixo e Resenha 011 em ambos os formatos. Não houve falha induzida nessa medição real.

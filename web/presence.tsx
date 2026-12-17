@@ -354,7 +354,7 @@ export function DiscordSettings({
 
 			<section className="service-section" aria-labelledby="discord-activity">
 				<h2 id="discord-activity">Mostrar no perfil</h2>
-				<p className="service-note">Suas escolhas se aplicam quando a conta está conectada.</p>
+				<p className="service-note">Enquanto você ouve, a música tem prioridade. As abas só aparecem quando a reprodução está pausada ou parada.</p>
 				<div className="service-list">
 					{DISCORD_SCOPE_META.map((item) => (
 						<label className="setting" key={item.key}>

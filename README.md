@@ -1,5 +1,7 @@
 # Heard
 
+[Discord local](http://localhost:4191/integracoes/discord) abre na origem fixa `127.0.0.1:4191`. A música prevalece sobre as abas e o perfil pode mostrar **Faixa A ⇢ Faixa B** durante a mistura. [Controles](docs/discord-prioridade.webp) · [Versão web](https://realkalashnikov-heard.vercel.app/integracoes/discord).
+
 **[Automix coletivo](docs/automix-coletivo.md)** · A porta fixa 4191 recebe o modelo publicado na Vercel. [Verificação no Edge](docs/automix-4191.webp) · [Treinos](https://github.com/realkalashnikov/heard/actions/workflows/automix.yml). Receber atualizações independe de contribuir com avaliações.
 
 **YouTube no player web:** transferências interrompidas continuam no primeiro byte faltante. Se a conexão falhar sem progresso, o servidor reduz o bloco. [Controle silencioso no Edge](docs/geme-intervalos.webp) · [Buscar Geme Baixo](https://realkalashnikov-heard.vercel.app/buscar?q=geme+baixo).

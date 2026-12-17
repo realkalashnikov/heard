@@ -21,12 +21,14 @@ describe("Discord rich presence builder", () => {
 	test('controle de contexto não publica digitação, ajustes ou música desativada', () => {
 		const ctx = { page: 'search', playing: true, track, position: 2, duration: 240, confirmedSearch: 'geme baixo' };
 		const opt = { ...DEFAULT_DISCORD_SCOPES, searchTerm: true, jam: true };
-		expect(buildActivity(ctx, DEFAULT_DISCORD_SCOPES)?.artist).toBe('Na aba Buscar · M83');
-		expect(buildActivity(ctx, opt)?.artist).toContain('geme baixo');
+		for (const page of ['search','jam','lyrics','mix','settings','queue']) {
+			expect(buildActivity({ ...ctx, page, jamCount: 3 }, opt, 10000)).toEqual(listening(track, 2, 240, 10000));
+		}
+		expect(buildActivity({ ...ctx, playing:false }, opt)?.title).toContain('geme baixo');
 		expect(buildActivity(ctx, { ...opt, search: false })?.artist).toBe('M83');
 		expect(buildActivity({ ...ctx, page: 'settings', playing: false }, opt)).toBeNull();
-		expect(buildActivity({ ...ctx, page: 'jam', jamCount: 3, jamHost: true }, opt)?.artist).toContain('Organizando uma Jam · 3 pessoas');
-		expect(buildActivity({ ...ctx, mixingFrom: 'Intro' }, opt)?.title).toBe('Intro → Midnight City');
+		expect(buildActivity({ ...ctx, playing:false, page: 'jam', jamCount: 3, jamHost: true }, opt)?.title).toContain('Organizando uma Jam · 3 pessoas');
+		expect(buildActivity({ ...ctx, mixingFrom: 'Intro' }, opt)?.title).toBe('Intro ⇢ Midnight City');
 		expect(JSON.stringify(buildActivity({ ...ctx, mixingFrom: 'Intro' }, { ...opt, music: false }))).not.toContain('Intro');
 	});
 	test("builds listening activity with timestamps", () => {

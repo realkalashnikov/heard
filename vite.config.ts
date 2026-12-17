@@ -10,7 +10,7 @@ import { discordHandler } from './server/discord/http.ts';
 import { attachPresence } from './server/discord/socket.ts';
 import { accountHandler } from './server/account/http.ts';
 import { automixHandler } from './server/automix/http.ts';
-import { localPlayer } from './packages/core/src/player-origin';
+import { localPlayer } from './packages/core/src/player-origin.ts';
 
 export default defineConfig({
 	server: { host: new URL(localPlayer).hostname, port: Number(new URL(localPlayer).port), strictPort: true },
@@ -23,6 +23,11 @@ export default defineConfig({
 			if (server.httpServer instanceof HttpServer) attachPresence(server.httpServer);
 			server.middlewares.use(async (req, res, next) => {
 				const url = new URL(req.url ?? '/', 'http://localhost');
+				if (req.headers.host === `localhost:${new URL(localPlayer).port}` && req.method === 'GET' &&
+					!url.pathname.startsWith('/api/') && (req.headers['sec-fetch-mode'] === 'navigate' || req.headers.accept?.includes('text/html'))) {
+					res.writeHead(307, { Location: localPlayer + url.pathname + url.search, 'Cache-Control': 'no-store' }).end();
+					return;
+				}
 				if (url.pathname === '/api/discord') return discordHandler(req, res);
 				if (url.pathname === '/api/account') return accountHandler(req, res);
 				if (url.pathname === '/api/automix') return automixHandler(req, res);

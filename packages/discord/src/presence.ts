@@ -75,11 +75,11 @@ export const DISCORD_SCOPE_META: ReadonlyArray<{
 	{
 		key: "search",
 		label: "Buscando músicas",
-		hint: "Mostra a aba Buscar, inclusive enquanto você ouve música.",
+		hint: "Mostra a aba Buscar quando não há música tocando.",
 	},
 	{ key: 'searchTerm', label: 'Termo pesquisado', hint: 'Com a busca ativa, mostra o texto confirmado com Enter ou ao abrir um resultado. Não mostra a digitação.' },
 	{ key: 'jam', label: 'Jam', hint: 'Mostra a sala, seu papel e o número de pessoas, sem nomes ou código de convite.' },
-	{ key: 'mixing', label: 'Mixando agora', hint: 'Indica uma transição em andamento e, com música ativada, as duas faixas.' },
+	{ key: 'mixing', label: 'Mixando agora', hint: 'Com música ativada, mostra “Faixa anterior ⇢ Nova faixa” durante a transição.' },
 	{
 		key: "browsing",
 		label: "Navegação geral",
@@ -136,28 +136,12 @@ export function buildActivity(
 
 	const term = scopes.searchTerm && ctx.confirmedSearch?.trim().replace(/\s+/g, ' ').slice(0, 80);
 	const jam = ctx.jamCount ? `${ctx.jamHost ? 'Organizando' : 'Em'} uma Jam · ${ctx.jamCount} ${ctx.jamCount === 1 ? 'pessoa' : 'pessoas'}` : 'Explorando Jam';
-	const context = ctx.mixingFrom && scopes.mixing ? 'Mixando agora'
-		: ctx.page === 'search' && scopes.search ? term ? `Buscando “${term}”` : 'Na aba Buscar'
-		: scopes.jam && (ctx.jamCount || ctx.page === 'jam') ? jam : '';
-	if (context) {
-		if (ctx.playing && ctx.track && scopes.music) {
-			const base = listening(ctx.track, ctx.position, ctx.duration, now);
-			return { ...base, artist: `${context} · ${base.artist}`,
-				title: ctx.mixingFrom && scopes.mixing ? `${ctx.mixingFrom.slice(0, 40)} → ${base.title}` : base.title };
-		}
-		return { title: context, artist: ctx.page === 'search' && scopes.search && !ctx.mixingFrom ? 'Explorando o catálogo' : 'Heard', album: '', start: since, end: 0 };
-	}
-	if (!scopes.music) ctx = { ...ctx, track: undefined };
-	if (ctx.playing && ctx.track && scopes.music) {
+	if (ctx.playing) {
+		if (!ctx.track || !scopes.music) return null;
 		const base = listening(ctx.track, ctx.position, ctx.duration, now);
-		if (ctx.page === "mix" && scopes.studio) {
-			return {
-				...base,
-				title: `Mixando · ${base.title}`,
-				album: base.album
-					? `Transition Studio · ${base.album}`
-					: "Transition Studio",
-			};
+		if (ctx.mixingFrom && scopes.mixing) {
+			const short = (title: string) => Array.from(title).slice(0, 40).join('');
+			return { ...base, title: `${short(ctx.mixingFrom)} ⇢ ${short(base.title)}` };
 		}
 		if (ctx.karaokeActive && scopes.karaoke) {
 			return {
@@ -166,16 +150,17 @@ export function buildActivity(
 				album: base.album ? `Karaokê · ${base.album}` : "Karaokê no Heard",
 			};
 		}
-		if (ctx.page === "lyrics" && scopes.lyrics) {
-			return {
-				...base,
-				album: base.album ? `Letras · ${base.album}` : "Acompanhando letras",
-			};
-		}
 		return base;
 	}
 
 	// 2. Idle / paused rich activity across the rest of the app
+	if (!scopes.music) ctx = { ...ctx, track: undefined };
+	if (scopes.jam && (ctx.jamCount || ctx.page === 'jam')) {
+		return { title: jam, artist: 'Heard', album: '', start: since, end: 0 };
+	}
+	if (ctx.page === 'search' && scopes.search) {
+		return { title: term ? `Buscando “${term}”` : 'Na aba Buscar', artist: 'Explorando o catálogo', album: '', start: since, end: 0 };
+	}
 	if (ctx.page === "mix" && scopes.studio) {
 		return {
 			title: "Estúdio de Transições",

@@ -2,6 +2,8 @@
 
 ## Discord no navegador
 
+Navegações HTML em `localhost:4191` redirecionam para `127.0.0.1:4191` antes da montagem. O armazenamento de localhost não é transferido. Durante a reprodução, as abas não são publicadas; com música desabilitada a presença é limpa. Com **Mixando agora**, o título vira `A ⇢ B` durante a sobreposição. [Painel atualizado](discord-prioridade.webp).
+
 **Mostrar no perfil** separa a aba Buscar do termo confirmado. O texto só entra com os dois controles ligados e após Enter ou seleção de resultado. Editar a busca ou sair da aba limpa a confirmação. Jam e termo começam desligados. Jam indica o papel e a contagem, sem nomes nem código. A transição tem prioridade sobre busca e Jam. Sem permissão de música, a mistura não envia nomes de faixas. Ajustes não tem atividade própria. [Painel](discord-atividades.webp).
 
 No desenvolvimento, use `http://127.0.0.1:4191` para manter a origem da sessão e do PKCE. Conta e presença usam a API e o WebSocket da Vercel; o callback registrado continua na Vercel e devolve o navegador à origem inicial. As demais portas de teste não herdam a autorização. A mídia continua no servidor local. [Serviço disponível antes de autorizar](discord-servico.webp).
