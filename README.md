@@ -1,5 +1,7 @@
 # Heard
 
+**[Avalie a passagem](docs/feedback.webp)** depois de uma mistura do Automix na barra ou em Tocando agora. A última avaliação pendente também fica em [Ajustes](https://realkalashnikov-heard.vercel.app/ajustes).
+
 **[Barra compacta](docs/short1280.webp)** · [Celular](docs/short390.webp) · [Fundo da capa](docs/mesh.webp) · [Ajustes](https://realkalashnikov-heard.vercel.app/ajustes). O menu `…` reúne repetição, aleatório, fila e estúdio. Em Aparência, escolha movimento automático, estático, flutuante ou musical.
 
 **[Ouvir localmente](http://localhost:4191/)** · Edições no código não recarregam a aba automaticamente. Atualize a página para receber mudanças. [Barra durante o teste silencioso no Edge](docs/player-estavel.webp).

@@ -145,7 +145,7 @@ export type DeckProps = {
 	next?: QueueItem;
 	transition: Transition;
 	onAdvance: (key: string, handoff?: Handoff) => void;
-	onMix: (mix: HeardMix) => void;
+	onMix: (mix: HeardMix, from: string, to: string, key: string) => void;
 	onMixEnd: (mix: ActiveMix) => void;
 	onStepMix: (mix: ActiveMix) => void;
 	track: Entry;
@@ -188,6 +188,7 @@ export function AudioDeck({
 		deck: PreparedDeck;
 		fade: ReturnType<typeof scheduleTransition>;
 		visual: ActiveMix | null;
+		sample?: HeardMix;
 	} | null>(null);
 	const stepSource = useRef<{ from: QueueItem; deck: PreparedDeck; targetKey: string } | null>(null);
 	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd, onStepMix });
@@ -385,7 +386,13 @@ export function AudioDeck({
 				fading.deck.audio.currentTime = 0;
 				back.current = { key: fading.visual.from.key, deck: fading.deck };
 			}
-			if (result.handedOff) clearActiveMix();
+			if (result.handedOff) {
+				const { sample, visual } = fading;
+				if (sample && visual?.toKey === itemKey && !audio.paused && !audio.error && !fading.deck.audio.error && !buffering) {
+					plan.current.onMix(sample, visual.from.track.title, track.title, itemKey);
+				}
+				clearActiveMix();
+			}
 			if (result.finished) {
 				finishFade();
 				return;
@@ -581,6 +588,7 @@ export function AudioDeck({
 			clearWait();
 			buffering = false;
 			if (audio.paused && !audio.ended && !audio.error && !needsGesture && !(triedAlternate && !ready && deferredSeek !== null)) {
+				if (wantsPlayback && !advancing) latest.current.onNotice?.('O dispositivo ou navegador pausou o áudio. Use Reproduzir para continuar.');
 				abandonStep();
 				cancelHandoff();
 				finishFade(true);
@@ -659,8 +667,7 @@ export function AudioDeck({
 						duration: fade.duration,
 						elapsed: fade.elapsed,
 					};
-					tail.current = { deck, fade, visual };
-					if (mix) plan.current.onMix(mix);
+					tail.current = { deck, fade, visual, sample: mix ? { ...mix, seconds: fade.duration } : undefined };
 				} else {
 					incomingDeck.setGain(1);
 					incomingDeck.rampRate(1, 1, 0);
@@ -832,6 +839,7 @@ export function AudioDeck({
 			const watchEffects = shouldAdvance && deck.effectsRunning && wantsPlayback && !needsGesture && !audio.error
 				&& !fading && !pendingHandoff && deferredSeek === null && audio.playbackRate > 0 && bufferedSeconds(audio) >= 1;
 			if (stalled(watchEffects ? audio.currentTime : null, performance.now())) {
+				latest.current.onNotice?.('O áudio com efeitos parou de avançar. Retomando com saída direta.');
 				latest.current.onStalledEffects(itemKey);
 				return;
 			}

@@ -170,7 +170,7 @@ export function useHeardAccount() {
 		finally { writes.current.delete(key); }
 	}
 
-	return { signedIn: Boolean(session), name: library?.name, favorites: library?.favorites ?? empty, busy, notice, login, logout, favorite,
+	return { signedIn: Boolean(session), id: library?.id, name: library?.name, favorites: library?.favorites ?? empty, busy, notice, login, logout, favorite,
 		reload: () => setRevision(n => n + 1), awaitingBrowser: Boolean(appGrant),
 		reopen: () => { if (appGrant) void openGrant(appGrant); },
 		resume: () => { if (appGrant) void finish(appGrant, true); },

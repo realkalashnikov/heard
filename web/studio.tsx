@@ -48,10 +48,10 @@ import { onProfileSync, pullLocalProfile } from "./sync";
 import {
 	automixStats,
 	checkMixParity,
-	type HeardMix,
 	voteMix,
 } from "./automix";
 import { followCommunity } from "./mix-community";
+import { MixFeedback, type MixReceipt } from './mix-feedback';
 import type { Transition } from "./transition";
 import { useLastfm } from "./lastfm";
 import { useHeardAccount } from "./account";
@@ -167,13 +167,15 @@ export function Studio() {
 	const bindingInput = useRef<HTMLInputElement>(null);
 	const bindingTarget = useRef<typeof player.current | undefined>(undefined);
 	const bindingBusy = useRef(false);
-	const [lastMix, setLastMix] = useState<HeardMix | null>(null);
+	const owner = account.signedIn ? account.id : 'guest';
+	const [receipt, setReceipt] = useState<MixReceipt | null>(null);
+	const lastMix = receipt?.owner === owner ? receipt?.mix ?? null : null;
 	const [mixInfo, setMixInfo] = useState(() => automixStats());
 	useEffect(() => followCommunity(checkMixParity, () => setMixInfo(automixStats())), []);
 	function rateMix(rating: 0 | 1) {
 		if (!lastMix) return;
 		const sample = lastMix;
-		setLastMix(null);
+		setReceipt(null);
 		void voteMix(sample, rating)
 			.then((promoted) => {
 				setMixInfo(automixStats());
@@ -691,9 +693,9 @@ export function Studio() {
 		</div>
 	) : null;
 	const chrome = { windowControls, onBack: closeStage };
+	const ambientMotion = useAmbientMotion(track, playing && !player.official, isStage, mesh);
 
 	return (
-	const ambientMotion = useAmbientMotion(track, playing && !player.official, isStage, mesh);
 		<div
 			className={`studio ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${isStage ? "is-stage" : ""}`}
 			data-has-track={Boolean(track)}
@@ -942,7 +944,9 @@ export function Studio() {
 				<AudioDeck
 					key={player.deckAttempt}
 					itemKey={player.current.key}
-					onMix={setLastMix}
+					onMix={(mix, from, to, key) => {
+						if (owner) setReceipt({ mix, from, to, key, owner, id: crypto.randomUUID(), time: Date.now() });
+					}}
 					onMixEnd={player.endMix}
 					onStepMix={player.startStepMix}
 					next={player.next}
@@ -992,6 +996,8 @@ export function Studio() {
 				/>
 			)}
 
+			{lastMix && receipt && receipt.key === player.current?.key && !player.mix && !toastText && !player.state.needsGesture &&
+				<MixFeedback key={receipt.id} receipt={receipt} onRate={rateMix}/>}
 			{player.state.needsGesture && !activeError ? (
 				<div className="toast resume-toast">
 					<output>A reprodução está pronta para continuar.</output>
