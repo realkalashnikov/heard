@@ -1,5 +1,7 @@
 # Heard
 
+Está com o Heard aberto na `5198` ou `5329`? [Abra o Discord na porta fixa](http://127.0.0.1:4191/integracoes/discord). O [aviso na aba antiga](docs/discord-porta-antiga.webp) abre a integração em outra aba. A sessão e a fila são próprias de cada origem.
+
 **No celular**, toque nos créditos da barra ou de **Tocando agora** para escolher um artista, abrir o álbum ou ampliar a capa. [Buscar Geme Baixo na Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=gem+baixo) · [Buscar no Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=gem+baixo).
 
 | [Créditos](docs/geme-creditos.webp) | [Capa ampliada](docs/geme-capa.webp) | [Troca de capas sem som](docs/troca-capas.webp) |

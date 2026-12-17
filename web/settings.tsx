@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import type { LyricPrefs } from "../packages/core/src/lyrics";
 import type { HeardAccount } from "./account";
+import { legacyPlayer } from './music';
 import { SPONSOR_CATEGORIES, SPONSOR_CATEGORY_LABELS, type SponsorCategory } from "../packages/core/src/sponsorblock";
 import { type automixStats, exportVotesDataset, exportWeights, type HeardMix, importWeights, MIX_STYLE_LABELS, resetWeights } from "./automix";
 import { communityStatus, toggleContributions } from "./mix-community";
@@ -136,7 +137,7 @@ function AccountSettings({ account }: { account: HeardAccount }) {
 			</div>
 		</> : <>
 			<p className="service-note">Ouça sem login. Entre com Discord para guardar as favoritas do catálogo e abri-las em outros dispositivos.</p>
-			{account.awaitingBrowser ? <div className="service-actions">
+			{legacyPlayer ? <a className="pill" href={`${legacyPlayer}/ajustes`} target="_blank" rel="noopener noreferrer">Abrir Conta Heard na porta 4191</a> : account.awaitingBrowser ? <div className="service-actions">
 				<button type="button" className="pill" disabled={busy} onClick={account.reopen}>Abrir Discord no navegador</button>
 				<button type="button" className="pill accent" disabled={busy} onClick={account.resume}>Já autorizei</button>
 				<button type="button" className="text-link" onClick={account.cancel}>Cancelar</button>

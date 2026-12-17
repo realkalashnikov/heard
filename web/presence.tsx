@@ -11,6 +11,7 @@ import {
 import { PageHeading } from "./browse";
 import { useWebDiscord } from "./discord-web";
 import { Conversation } from "./icons";
+import { legacyPlayer } from './music';
 import { readPreference, remember } from "./library";
 import type { TransportEvent } from "./playback";
 import { onProfileSync } from "./sync";
@@ -303,10 +304,15 @@ export function DiscordSettings({
 								: "Esta versão do Heard não inclui o Discord Social SDK."}</p>
 					</div>
 				</div>
+				{legacyPlayer && !native ? <div className="service-actions">
+					<p className="service-note">Esta aba usa uma porta antiga. Abra o Discord na porta fixa para conectar sem interromper a música.</p>
+					<a className="pill" href={`${legacyPlayer}/integracoes/discord`} target="_blank" rel="noopener noreferrer">Abrir Discord na porta 4191</a>
+				</div> : <>
 				<output className="service-note" data-connected={presence.connected}>
 					<strong>{status}</strong>{presence.message && <> · {presence.message}</>}
 				</output>
 				{!native && !activeSdk && !presence.checking && <button type="button" className="pill" onClick={presence.retry}>Verificar serviço novamente</button>}
+				</>}
 				{activeSdk && (
 					<div className="service-actions">
 						{!presence.enabled ? (

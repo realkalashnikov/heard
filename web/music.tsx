@@ -35,6 +35,8 @@ export const backend =
 
 // Keep media local. Both OAuth flows must share the callback's session store and SDK.
 export const identityBackend = typeof location !== 'undefined' && location.origin === localPlayer ? hostedPlayer : backend;
+export const legacyPlayer = import.meta.env.DEV && typeof location !== 'undefined' &&
+	/^http:\/\/127\.0\.0\.1:(5198|5329)$/.test(location.origin) ? localPlayer : null;
 
 export function streamUrl(videoId: string, codec: "opus" | "aac" = "opus") {
 	if (isTauri()) {

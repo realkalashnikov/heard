@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+No Edge, com armazenamento isolado e reprodução bloqueada, a [porta antiga 5198](discord-porta-antiga.webp) ofereceu o endereço exato `http://127.0.0.1:4191/integracoes/discord` e a 4191 mostrou Conectar Discord. Para publicar a atividade, use o player na mesma origem da conexão.
+
 ## Créditos no celular
 
 No Edge a 390 px, componente isolado com dados reais da busca por Geme Baixo, reprodução pausada: [álbum e quatro artistas](geme-creditos.webp), [capa ampliada](geme-capa.webp), retorno e seleção de Menor MC com destino `UChFSTXEm-6nw7ExlsN01BSQ`. [Prévia animada sem áudio](troca-capas.webp) de uma troca manual anterior no Edge com movimento habilitado, em duas faixas de controle do Audius. O indicador desaparece ao terminar. A prévia não representa uma nova fonte publicada nem um Canvas do Spotify.
