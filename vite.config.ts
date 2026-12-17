@@ -10,8 +10,10 @@ import { discordHandler } from './server/discord/http.ts';
 import { attachPresence } from './server/discord/socket.ts';
 import { accountHandler } from './server/account/http.ts';
 import { automixHandler } from './server/automix/http.ts';
+import { localPlayer } from './packages/core/src/player-origin';
 
 export default defineConfig({
+	server: { host: new URL(localPlayer).hostname, port: Number(new URL(localPlayer).port), strictPort: true },
 	plugins: [{
 		name: 'heard-music',
 		configureServer(server) {

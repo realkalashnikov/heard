@@ -1,4 +1,5 @@
 import { convertFileSrc, isTauri } from "@tauri-apps/api/core";
+import { hostedPlayer, localPlayer } from '../packages/core/src/player-origin';
 import { useEffect, useState } from "react";
 import {
 	Heart,
@@ -21,7 +22,7 @@ const configuredApiOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?
 	? "" : rawApiOrigin;
 
 export const hosted =
-	configuredApiOrigin || "https://realkalashnikov-heard.vercel.app";
+	configuredApiOrigin || hostedPlayer;
 export const backend =
 	configuredApiOrigin ||
 	(typeof location !== "undefined" &&
@@ -31,6 +32,9 @@ export const backend =
 		))
 		? hosted
 		: "");
+
+// Keep media local. Both OAuth flows must share the callback's session store and SDK.
+export const identityBackend = typeof location !== 'undefined' && location.origin === localPlayer ? hostedPlayer : backend;
 
 export function streamUrl(videoId: string, codec: "opus" | "aac" = "opus") {
 	if (isTauri()) {

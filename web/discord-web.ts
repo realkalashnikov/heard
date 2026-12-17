@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Activity } from "../packages/discord/src/presence";
-import { backend } from "./music";
+import { identityBackend } from "./music";
 import type { DiscordUser } from "./presence";
 
-const endpoint = `${backend}/api/discord`;
+const endpoint = `${identityBackend}/api/discord`;
 // Only a Heard session identifier is stored. Discord tokens stay in the backend.
 const sessionKey = "heard:discord-web-session";
 const grantKey = "heard:discord-web-grant";

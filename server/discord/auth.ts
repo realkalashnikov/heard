@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { hostedPlayer, localPlayer } from '../../packages/core/src/player-origin.js';
 
 export const scopes = "openid sdk.social_layer_presence";
 const pages = "https://realkalashnikov.github.io";
-export const production = "https://realkalashnikov-heard.vercel.app";
+export const production = hostedPlayer;
 export const applicationId = () => process.env.DISCORD_APPLICATION_ID || "1576246594586804347";
 export const callback = () => process.env.DISCORD_REDIRECT_URI || `${production}/api/discord`;
 export const hash = (text: string) => createHash("sha256").update(text).digest("base64url");
@@ -14,7 +15,7 @@ export class PresenceError extends Error {
 }
 
 export function allowedOrigin(origin: string) {
-	return origin === pages || origin === production || origin === new URL(callback()).origin;
+	return origin === localPlayer || origin === pages || origin === production || origin === new URL(callback()).origin;
 }
 
 export function returnPage(origin: string) {

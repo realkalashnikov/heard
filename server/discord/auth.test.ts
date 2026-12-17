@@ -10,6 +10,16 @@ afterEach(() => {
 	else process.env.DISCORD_SESSION_KEY = prior;
 });
 
+test('Conta e presença retornam à porta fixa, sem liberar outras portas locais', () => {
+	const origin = 'http://127.0.0.1:4191';
+	for (const flow of ['account', 'presence'] as const) {
+		const { state } = startAuthorization(origin, hash(randomKey()), flow);
+		expect(readGrant(state).origin).toBe(origin);
+		expect(() => startAuthorization('http://127.0.0.1:5329', hash(randomKey()), flow)).toThrow();
+	}
+	expect(returnPage(origin)).toBe(`${origin}/integracoes/discord`);
+});
+
 test("Pages and Vercel share a callback but cannot finish each other's PKCE grant", async () => {
 	const verifier = randomKey();
 	const { url, state } = startAuthorization(pages, hash(verifier));

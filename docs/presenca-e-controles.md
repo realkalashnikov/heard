@@ -2,6 +2,8 @@
 
 ## Discord no navegador
 
+No desenvolvimento, use `http://127.0.0.1:4191` para manter a origem da sessão e do PKCE. Conta e presença usam a API e o WebSocket da Vercel; o callback registrado continua na Vercel e devolve o navegador à origem inicial. As demais portas de teste não herdam a autorização. A mídia continua no servidor local. [Serviço disponível antes de autorizar](discord-servico.webp).
+
 1. Abra **Discord** no [Pages](https://realkalashnikov.github.io/heard/?tela=integracoes/discord) ou na [Vercel](https://realkalashnikov-heard.vercel.app/integracoes/discord). Clique em **Conectar Discord** e autorize no navegador com a conta de quem vai ouvir. O aplicativo do Discord pode ficar fechado.
 2. Em **Mostrar no perfil**, ative **Ouvindo música**. Na mesma aba, procure [Que Tal](https://realkalashnikov.github.io/heard/?tela=buscar&q=que+tal) e toque o resultado de **Marina Sena, Fleezus**. Durante a reprodução, a música tem prioridade sobre a navegação. Ao pausar, outra atividade habilitada pode tomar seu lugar; se nenhuma se aplicar, o Heard limpa a atividade.
 3. **Conectado** significa que o SDK ficou pronto. **Atividade aceita pelo Discord** indica que o Discord aceitou aquela publicação. Para saber se está visível, confira o perfil por outra conta, com o compartilhamento de atividades habilitado no Discord. **Explorando o Last.fm** pode ser testado com a música pausada na tela Last.fm.

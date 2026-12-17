@@ -1,5 +1,9 @@
 # Estado da entrega · 17/12/2026
 
+## Origem local do Discord
+
+Em `5329`, o Vite isolado não tinha SDK configurado e a origem não era aceita. Vite e Tauri agora usam `127.0.0.1:4191` e o navegador nessa origem usa Conta e presença hospedadas. Teste de autorização simulado verifica os dois fluxos e rejeita `5329`. [Captura de produção](discord-servico.webp) antes do login, sem confirmar atividade. Na busca local, Geme Baixo (MC Jvila, `IoW1YoD1Jio`, 244 s) retornou 503 por exigência de sessão nos dois codecs, sem áudio direto.
+
 ## Automix coletivo
 
 **Distribuição.** Publicação no Blob privado da camada original do Colab `da231960`, reversão para `bundled` e restauração pelo digest verificadas. [Ajustes](automix-coletivo-1280.webp) e [fila no celular](automix-coletivo-390.webp) no Edge local com a API TypeScript, Blob real e PostgreSQL em memória (PGlite). Dois WAVs sintéticos de 32 s, contribuição desabilitada por padrão. Offline: uma avaliação em espera. Ao reconectar: `204`, uma enviada e zero na fila. Testados Tab e espaço, largura 390 px e 640 px com escala 2. O teste da API verificou nova tentativa sem duplicação, rejeição de metadados, dataset protegido, limite diário e paginação de 500 + 2 exemplos com inserção posterior excluída.

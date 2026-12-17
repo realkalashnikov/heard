@@ -1,5 +1,7 @@
 # Heard
 
+**Discord em desenvolvimento:** `bun run dev` → [Discord local](http://127.0.0.1:4191/integracoes/discord) · [Conta local](http://127.0.0.1:4191/ajustes). Use exatamente `127.0.0.1:4191`. Se a porta estiver ocupada, o Heard avisa em vez de trocar de endereço. [Como aparece o serviço disponível na Vercel](docs/discord-servico.webp).
+
 Player de música para navegador e aplicativo, com catálogo do YouTube Music, letras sincronizadas, Karaokê, Transition Studio, Last.fm e integração com o Discord.
 
 [Abrir na web](https://realkalashnikov-heard.vercel.app/) · [GitHub Pages](https://realkalashnikov.github.io/heard/) · [Arquitetura](docs/arquitetura.md) · [Design](docs/design.md) · [Estado das entregas](docs/estado.md)

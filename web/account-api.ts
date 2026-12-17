@@ -1,4 +1,4 @@
-import { backend } from './music';
+import { identityBackend } from './music';
 
 export type AccountGrant = { state: string; verifier: string; expires: number; url: string };
 
@@ -7,7 +7,7 @@ export class AccountError extends Error {
 }
 
 export async function accountPost<T>(body: Record<string, unknown>, session?: string): Promise<T> {
-	const response = await fetch(`${backend}/api/account`, {
+	const response = await fetch(`${identityBackend}/api/account`, {
 		method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
 		headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) },
 		body: JSON.stringify(body), signal: AbortSignal.timeout(30_000),
