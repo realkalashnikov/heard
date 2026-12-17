@@ -1,5 +1,11 @@
 # Estado da entrega · 17/12/2026
 
+## Créditos no celular
+
+No Edge a 390 px, componente isolado com dados reais da busca por Geme Baixo, reprodução pausada: [álbum e quatro artistas](geme-creditos.webp), [capa ampliada](geme-capa.webp), retorno e seleção de Menor MC com destino `UChFSTXEm-6nw7ExlsN01BSQ`. [Prévia animada sem áudio](troca-capas.webp) de uma troca manual anterior no Edge com movimento habilitado, em duas faixas de controle do Audius. O indicador desaparece ao terminar. A prévia não representa uma nova fonte publicada nem um Canvas do Spotify.
+
+Após `e03d4e8`, o Edge em `127.0.0.1:4191` mostrou Conectar Discord. Conta e presença na Vercel responderam 200 com autorização em discord.com e PKCE S256 para essa origem, e 403 para `5329`. Não houve troca de código nem confirmação de presença por outra conta neste teste.
+
 ## Origem local do Discord
 
 Em `5329`, o Vite isolado não tinha SDK configurado e a origem não era aceita. Vite e Tauri agora usam `127.0.0.1:4191` e o navegador nessa origem usa Conta e presença hospedadas. Teste de autorização simulado verifica os dois fluxos e rejeita `5329`. [Captura de produção](discord-servico.webp) antes do login, sem confirmar atividade. Na busca local, Geme Baixo (MC Jvila, `IoW1YoD1Jio`, 244 s) retornou 503 por exigência de sessão nos dois codecs, sem áudio direto.

@@ -1,5 +1,11 @@
 # Heard
 
+**No celular**, toque nos créditos da barra ou de **Tocando agora** para escolher um artista, abrir o álbum ou ampliar a capa. [Buscar Geme Baixo na Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=gem+baixo) · [Buscar no Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=gem+baixo).
+
+| [Créditos](docs/geme-creditos.webp) | [Capa ampliada](docs/geme-capa.webp) | [Troca de capas sem som](docs/troca-capas.webp) |
+| --- | --- | --- |
+| ![Álbum e quatro artistas de Geme Baixo](docs/geme-creditos.webp) | <img src="docs/geme-capa.webp" alt="Capa em tela cheia" width="170"> | ![Prévia animada de uma troca rápida no Edge, com indicador só durante a mistura](docs/troca-capas.webp) |
+
 **Discord em desenvolvimento:** `bun run dev` → [Discord local](http://127.0.0.1:4191/integracoes/discord) · [Conta local](http://127.0.0.1:4191/ajustes). Use exatamente `127.0.0.1:4191`. Se a porta estiver ocupada, o Heard avisa em vez de trocar de endereço. [Como aparece o serviço disponível na Vercel](docs/discord-servico.webp).
 
 Player de música para navegador e aplicativo, com catálogo do YouTube Music, letras sincronizadas, Karaokê, Transition Studio, Last.fm e integração com o Discord.
