@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { parseByteRange, pickAudioFormat } from "./stream";
+import { parseByteRange, pickAudioFormat, readCatalogRange } from "./stream";
+
+test('não entrega corpo truncado nem bytes de outro intervalo ao player', async () => {
+	const range = (body: string, start: number) => new Response(body, {status: 206, headers: {'Content-Range': `bytes ${start}-${start+2}/9`}});
+	const responses = [range('a',3),range('abc',0),range('def',3)];
+	const result = await readCatalogRange(async () => responses.shift()!, 'bytes=3-5', 9, new AbortController().signal);
+	expect(await result.text()).toBe('def');
+	const denied = new Response(null, {status:429});
+	expect(await readCatalogRange(async () => denied, 'bytes=3-5', 9, new AbortController().signal)).toBe(denied);
+});
 
 test("parseByteRange clamps open and large ranges to max chunk", () => {
 	expect(parseByteRange(undefined, 3_000_000)).toEqual({ kind: "full" });

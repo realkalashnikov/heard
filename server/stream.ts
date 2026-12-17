@@ -259,6 +259,40 @@ async function fetchUpstream(
 	});
 }
 
+// A successful status can still be followed by a truncated body. Only commit a
+// bounded range to the browser once the whole requested interval is available.
+export async function readCatalogRange(load: () => Promise<Response>, range: string, total: number, signal: AbortSignal) {
+	const expected = `${range.replace('=', ' ')}/${total}`;
+	const [start, end] = range.slice(6).split('-').map(Number);
+	const size = end - start + 1;
+	for (let attempt = 0; ; attempt++) {
+		signal.throwIfAborted();
+		try {
+			const response = await load();
+			if (!response.ok && response.status < 500) return response;
+			if (response.status !== 206 || response.headers.get('content-range') !== expected || !response.body) {
+				void response.body?.cancel();
+				throw new Error('Intervalo de áudio inválido');
+			}
+			const bytes = new Uint8Array(size);
+			const reader = response.body.getReader();
+			let offset = 0;
+			while (true) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				if (offset + value.length > size) { void reader.cancel(); throw new Error('Intervalo excedido'); }
+				bytes.set(value, offset);
+				offset += value.length;
+			}
+			if (offset !== size) throw new Error('Intervalo incompleto');
+			return new Response(bytes, { status: 206, headers: response.headers });
+		} catch (error) {
+			if (signal.aborted || attempt >= 2) throw error;
+			await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)));
+		}
+	}
+}
+
 export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 	setCorsHeaders(res);
 	if (req.method === "OPTIONS") {
@@ -344,11 +378,14 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 					? `bytes=0-${resolved.contentLength - 1}`
 					: undefined;
 
-		let upstream = await fetchUpstream(resolved, upstreamRange, abort.signal);
+		const load = () => fetchUpstream(resolved, upstreamRange, abort.signal);
+		const read = () => 'client' in resolved && parsed.kind === 'partial' && upstreamRange && resolved.contentLength
+			? readCatalogRange(load, upstreamRange, resolved.contentLength, abort.signal) : load();
+		let upstream = await read();
 		if ('client' in resolved && (upstream.status === 403 || upstream.status === 410)) {
 			void upstream.body?.cancel();
 			resolved = await resolveStream(videoId, codec, true);
-			upstream = await fetchUpstream(resolved, upstreamRange, abort.signal);
+			upstream = await read();
 		}
 
 		if (!upstream.ok && upstream.status !== 206) {

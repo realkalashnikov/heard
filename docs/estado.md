@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**Áudio por intervalos.** Na 4191, antes da alteração, as duas faixas retornaram 502 no primeiro bloco Opus ou no segundo AAC apesar de os primeiros 64 KiB responderem 206. Após validar e repetir blocos truncados, [Edge com OfflineAudioContext](audio-geme-resenha.webp): Geme Baixo 4.260.394 bytes / 243,69 s e Resenha 011 8.330.081 bytes / 489,49 s. FFmpeg em memória confirmou sinal no início, meio e fim de ambas em Opus e AAC. Não foi teste de reprodução audível nem da Vercel. A exigência de login continua possível.
+
 **Palco no Edge com mídia silenciosa de controle, play bloqueado e metadados reais.** Em 1536 × 999, [Tudo Seu](palco-tudo-seu.webp) passou de 676 para 435 px de capa e de 15 para 27 px até o título. Em 390 × 844, [Picolé](palco-picole.webp) mediu 246 px e 85 px respectivamente. [Geme Baixo](palco-geme-baixo.webp) foi conferida de 320 a 430 px e em 640 × 450 com DPR 2, sem estouro horizontal. Em 390 px, Escape fechou os créditos e devolveu o foco ao botão em `/tocando`. As capturas não comprovam reprodução nem duração das músicas.
 
 No Edge, com armazenamento isolado e reprodução bloqueada, a [porta antiga 5198](discord-porta-antiga.webp) ofereceu o endereço exato `http://127.0.0.1:4191/integracoes/discord` e a 4191 mostrou Conectar Discord. Para publicar a atividade, use o player na mesma origem da conexão.
