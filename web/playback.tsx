@@ -299,12 +299,13 @@ export function AudioDeck({
 		let advancing = false;
 		let pendingHandoff: { deck: PreparedDeck } | null = null;
 		let plannedKey = "";
-		let nativePlan: HeardMix | null = null;
+		let mixPlan: HeardMix | null = null;
+		let mixTimer = 0;
 		let preanalyzedSelf = false;
 		let waitTimer = 0;
 		let buffering = false;
 		let volumeLevel = latest.current.volume / 100;
-		let fadeRaf = 0;
+		let fadeTimer = 0;
 		let stepTimeout = 0;
 		function abandonStep() {
 			if (!outgoing) return;
@@ -331,7 +332,7 @@ export function AudioDeck({
 			fading = { deck: prior, fade, visual };
 			outgoing = null;
 			plan.current.onStepMix(visual);
-			fadeRaf = requestAnimationFrame(updateFade);
+			fadeTimer = window.setTimeout(updateFade, 16);
 		}
 		function clearWait() {
 			if (waitTimer) {
@@ -341,6 +342,8 @@ export function AudioDeck({
 		}
 
 		function cancelHandoff() {
+			clearTimeout(mixTimer);
+			mixTimer = 0;
 			const handoff = pendingHandoff;
 			pendingHandoff = null;
 			handoff?.deck.audio.pause();
@@ -354,9 +357,9 @@ export function AudioDeck({
 		}
 
 		function finishFade(interrupted = false) {
-			if (fadeRaf) {
-				cancelAnimationFrame(fadeRaf);
-				fadeRaf = 0;
+			if (fadeTimer) {
+				clearTimeout(fadeTimer);
+				fadeTimer = 0;
 			}
 			if (!fading) return;
 			clearActiveMix();
@@ -368,7 +371,7 @@ export function AudioDeck({
 
 		function updateFade() {
 			if (!active || !fading) {
-				fadeRaf = 0;
+				fadeTimer = 0;
 				return;
 			}
 			const result = fading.fade.update();
@@ -385,11 +388,11 @@ export function AudioDeck({
 				finishFade();
 				return;
 			}
-			fadeRaf = requestAnimationFrame(updateFade);
+			fadeTimer = window.setTimeout(updateFade, result.handedOff ? 80 : 16);
 		}
 
 		if (fading) {
-			fadeRaf = requestAnimationFrame(updateFade);
+			fadeTimer = window.setTimeout(updateFade, 16);
 		} else if (outgoing) {
 			deck.setGain(0);
 			// A cold or stalled source must not leave the old song playing under a new title.
@@ -593,8 +596,10 @@ export function AudioDeck({
 			const incoming = incomingDeck.audio;
 			const gapless = overlap <= 0;
 			if (gapless) {
+				if (!audio.ended && (incoming.readyState < 3 || incoming.seeking || incoming.error)) return false;
 				finishFade(true);
-				if (incoming.currentTime > 0.035) incoming.currentTime = 0;
+				const cue = mix?.cue_in ?? 0;
+				if (Math.abs(incoming.currentTime - cue) > 0.035) incoming.currentTime = cue;
 			}
 			function advanceWithoutOverlap() {
 				advancing = true;
@@ -605,7 +610,7 @@ export function AudioDeck({
 			if (incoming.readyState < 3 || incoming.seeking || incoming.error) {
 				return gapless && advanceWithoutOverlap();
 			}
-			const rate = mix?.bpm_match && mix.style !== "vinyl_brake"
+			const rate = !gapless && mix?.bpm_match && mix.style !== "vinyl_brake"
 				? bpmMatchRate(mix.bpm_a, mix.bpm_b) : 1;
 			const seconds = Math.min(overlap, (incoming.duration - incoming.currentTime - 0.15) / rate);
 			if (!gapless && (!Number.isFinite(seconds) || seconds <= 0.08
@@ -625,7 +630,14 @@ export function AudioDeck({
 					if (audio.ended) onEnded();
 					return;
 				}
-				const left = durationOf() - audio.currentTime - 0.02;
+				const left = durationOf() - audio.currentTime - 0.02 - (mix?.cue_out ?? 0);
+				if (mix && !gapless && !audio.ended && left < overlap - 0.12) {
+					// A late play() missed the attack. Do not squeeze a bar into a partial beat.
+					incoming.pause();
+					incomingDeck.clearMixEffect();
+					incoming.currentTime = mix.cue_in;
+					return;
+				}
 				advancing = true;
 				let visual: ActiveMix | undefined;
 				if (mode !== "gapless" && !gapless && left > 0.08) {
@@ -668,8 +680,33 @@ export function AudioDeck({
 			});
 			return true;
 		}
+		function preparedMix() {
+			const next = plan.current.next;
+			const incoming = spare.current?.deck;
+			if (!next || spare.current?.key !== next.key || !incoming || deck.atmos || incoming.atmos ||
+				plan.current.transition !== "automix" || plannedKey !== next.key || !mixPlan ||
+				!(incoming.audio.duration >= mixPlan.seconds * 1.08 + mixPlan.cue_in)) return null;
+			return mixPlan;
+		}
+		function scheduleMix() {
+			const mix = preparedMix();
+			if (!active || !mix || !wantsPlayback || audio.paused || audio.seeking || audio.ended || audio.readyState < 3 ||
+				buffering || advancing || fading || pendingHandoff || mixTimer || deferredSeek !== null) return false;
+			const left = audio.duration - audio.currentTime - mix.cue_out;
+			if (left <= 0 || (!mix.seconds && left <= 0.006)) return mix.cue_out > 0 && advance(0, mix);
+			const delay = left - mix.seconds;
+			if (delay <= 0.006) return mix.seconds > 0 && delay >= -0.08 && advance(mix.seconds, mix);
+			// Wake just before the cue, then consult the media clock again after buffering or a seek.
+			if (delay < 0.4 && (mix.seconds || mix.cue_out)) {
+				mixTimer = window.setTimeout(() => {
+					mixTimer = 0;
+					if (preparedMix() === mix) scheduleMix();
+				}, Math.max(4, (delay - 0.004) * 1000 / audio.playbackRate));
+			}
+			return false;
+		}
 		const onEnded = () => {
-			if (!advancing && !advance(0)) {
+			if (!advancing && !advance(0, preparedMix())) {
 				persistNow();
 				emit("ended");
 			}
@@ -811,10 +848,10 @@ export function AudioDeck({
 					(remaining <= 55 || audio.duration <= 65)
 				) {
 					plannedKey = next.key;
-					nativePlan = null;
+					mixPlan = null;
 					void planMix(track, next.track)
 						.then((planned) => {
-							if (active && plannedKey === next.key) nativePlan = planned;
+							if (active && plannedKey === next.key) mixPlan = planned;
 						})
 						.catch(() => {});
 				}
@@ -832,9 +869,7 @@ export function AudioDeck({
 				}
 				const prepared = spare.current;
 				const incoming = prepared && prepared.key === next?.key ? prepared.deck : undefined;
-				const mix = transition === "automix" && plannedKey === next?.key && nativePlan
-					&& incoming && incoming.audio.duration >= nativePlan.seconds * 1.08 + nativePlan.cue_in
-					? nativePlan : null;
+				const mix = preparedMix();
 				if (!pendingHandoff && incoming && incoming.audio.readyState >= 1) {
 					if (transition !== "gapless" && incoming.audio.readyState >= 3) incoming.warmFx(false);
 					const cue = mix?.cue_in ?? 0;
@@ -847,11 +882,8 @@ export function AudioDeck({
 					remaining > 0 &&
 					remaining <= 25
 				) {
-					if (mix) {
-						const triggerAt = mix.seconds + mix.cue_out;
-						const overlap = Math.min(mix.seconds, remaining);
-						if (remaining <= triggerAt && advance(overlap, mix)) return;
-					} else if (transition === "crossfade") {
+					if (mix && scheduleMix()) return;
+					if (transition === "crossfade") {
 						if (remaining <= Math.min(4, audio.duration / 3) && advance(remaining)) return;
 					}
 				}
@@ -864,7 +896,7 @@ export function AudioDeck({
 			abandonStep();
 			cancelHandoff();
 			clearWait();
-			if (fadeRaf) cancelAnimationFrame(fadeRaf);
+			clearTimeout(fadeTimer);
 			window.removeEventListener("pagehide", persistNow);
 			audio.removeEventListener('heardoutputchange', onOutputChange);
 			navigator.mediaDevices?.removeEventListener('devicechange', deck.refreshOutput);

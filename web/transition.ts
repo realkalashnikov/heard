@@ -69,6 +69,7 @@ export type PreparedDeck = {
 		beatMs: number,
 		peakGain?: number,
 		startTime?: number,
+		reference?: boolean,
 	): void;
 	clearMixEffect(keepRate?: boolean): void;
 	setMixMonitor(bypass: boolean): void;
@@ -181,7 +182,7 @@ export function bufferedSeconds(audio: HTMLAudioElement) {
 export function scheduleTransition(
 	a: PreparedDeck,
 	b: PreparedDeck,
-	{ seconds, gainB, style, beatMs, rate = 1, returnToTempo = true, tweaks }: {
+	{ seconds, gainB, style, beatMs, rate = 1, returnToTempo = true, tweaks, reference = false }: {
 		seconds: number;
 		gainB: number;
 		style?: MixStyle;
@@ -189,6 +190,7 @@ export function scheduleTransition(
 		rate?: number;
 		returnToTempo?: boolean;
 		tweaks?: MixTweaks;
+		reference?: boolean;
 	},
 ) {
 	const audioTime = a.sharedTime();
@@ -200,9 +202,9 @@ export function scheduleTransition(
 	if (!scheduled) {
 		a.setGain(1);
 		b.setGain(0);
-	} else if (style) {
-		a.applyMixEffect("outgoing", style, duration, beatMs, 1, start);
-		b.applyMixEffect("incoming", style, duration, beatMs, gainB, start);
+	} else if (style && (style !== "clean" || reference)) {
+		a.applyMixEffect("outgoing", style, duration, beatMs, 1, start, reference);
+		b.applyMixEffect("incoming", style, duration, beatMs, gainB, start, reference);
 	}
 	const wallStart = performance.now() / 1000;
 	let lastElapsed = 0;
@@ -213,14 +215,14 @@ export function scheduleTransition(
 		return lastElapsed;
 	}
 	function updateTweaks(next: MixTweaks) {
-		if (!scheduled || elapsed() >= duration) return;
+		if (!scheduled || elapsed() >= duration || !Object.keys(next).length) return;
 		a.setMixTweaks("outgoing", next, start, duration, beatMs);
 		b.setMixTweaks("incoming", next, start, duration, beatMs);
 	}
 	if (tweaks) updateTweaks(tweaks);
 	let handedOff = false;
 	let nextMeter = 0;
-	const tailSeconds = style || tweaks ? 2.15 : 0.04;
+	const tailSeconds = reference || (style && style !== "clean" && style !== "bass_swap") || tweaks ? 2.15 : 0.04;
 	return {
 		duration,
 		elapsed,
@@ -271,7 +273,7 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 	let currentGain = 1;
 	let outputLevel = 1;
 	let currentVocal = 1;
-	let rateRaf = 0;
+	let rateTimer = 0;
 
 	const fileId = track.source === 'local' ? track.id : linkedFileId(track.id);
 	const licensed = !fileId && track.licensedAudio;
@@ -330,9 +332,9 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 	}
 
 	function stopRateRamp() {
-		if (rateRaf) {
-			cancelAnimationFrame(rateRaf);
-			rateRaf = 0;
+		if (rateTimer) {
+			clearTimeout(rateTimer);
+			rateTimer = 0;
 		}
 	}
 
@@ -362,10 +364,10 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 			const u = Math.min(1, (performance.now() - t0) / totalMs);
 			const eased = u * u * (3 - 2 * u);
 			audio.playbackRate = start + (end - start) * eased;
-			if (u < 1) rateRaf = requestAnimationFrame(tick);
-			else rateRaf = 0;
+			if (u < 1) rateTimer = window.setTimeout(tick, 24);
+			else rateTimer = 0;
 		};
-		rateRaf = requestAnimationFrame(tick);
+		rateTimer = window.setTimeout(tick, 24);
 	}
 
 	function ensureFx(allowSuspended = true): FxGraph | null {
@@ -699,7 +701,7 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 			return true;
 		},
 		rampRate,
-		applyMixEffect(role, style, duration, beatMs, peakGain, startTime) {
+		applyMixEffect(role, style, duration, beatMs, peakGain, startTime, reference) {
 			if (duration <= 0.2) return;
 			if (style === "vinyl_brake" && role === "outgoing") {
 				const brakeDur = Math.min(Math.max(0.55, duration * 0.45), 1.45);
@@ -727,8 +729,8 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 				Math.min(1, peakGain ?? (currentGain || 0.75)),
 			);
 
-			if (style === "clean") {
-				// Subtle Apple Music-style warm glue so even clean mixes never sound dry
+			if (reference && style === "clean") {
+				// Keep the old coloration only for the blind reference.
 				if (role === "outgoing") {
 					graph.filter.type = "lowpass";
 					graph.filter.Q.setValueAtTime(0.6, t0);
@@ -768,15 +770,17 @@ export function prepare(track: Entry, { directOutput = false } = {}): PreparedDe
 				graph.reverbSend.gain.linearRampToValueAtTime(0, end);
 			} else if (style === "bass_swap") {
 				const holdUntil = t0 + duration * 0.45;
-				const swapDone = t0 + duration * 0.65;
+				const swapDone = t0 + duration * (reference ? 0.65 : 0.55);
 				if (role === "outgoing") {
-					graph.bass.gain.setValueAtTime(0, t0);
-					graph.bass.gain.linearRampToValueAtTime(-18, holdUntil);
-					graph.reverbSend.gain.setValueAtTime(0.14 * sendScale, t0);
-					graph.reverbSend.gain.linearRampToValueAtTime(0, end);
+					graph.bass.gain.setValueAtTime(0, reference ? t0 : holdUntil);
+					graph.bass.gain.linearRampToValueAtTime(reference ? -18 : -12, reference ? holdUntil : swapDone);
+					if (reference) {
+						graph.reverbSend.gain.setValueAtTime(0.14 * sendScale, t0);
+						graph.reverbSend.gain.linearRampToValueAtTime(0, end);
+					}
 				} else {
-					graph.bass.gain.setValueAtTime(-18, t0);
-					graph.bass.gain.setValueAtTime(-18, holdUntil);
+					graph.bass.gain.setValueAtTime(reference ? -18 : -12, t0);
+					graph.bass.gain.setValueAtTime(reference ? -18 : -12, holdUntil);
 					graph.bass.gain.linearRampToValueAtTime(0, swapDone);
 				}
 			} else if (style === "echo_out" && role === "outgoing") {

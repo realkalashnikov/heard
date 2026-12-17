@@ -1,17 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import {
 	activeModel, analyzeEntry, automixStats, buildCandidateInputs, candidateGain,
 	exportVotesDataset, forwardProbs, MAX_MIX_CUE, MIX_STYLE_LABELS, MIX_STYLES,
-	type MixPlan, type MixStyle, pairGroupHash, planMix, recordMixVote, type TrackProfile,
+	type AdaptivePlan, type MixStyle, pairGroupHash, planMixLocal, recordMixVote, type TrackProfile,
 } from "./automix";
 import { EDGE_SECONDS, measureLoudness } from "./automix-analysis";
 import { PageHeading } from "./browse";
 import { DownloadSimple, Play, Sparkle, SpinnerGap, Stop, ThumbsDown, ThumbsUp, UploadSimple } from "./icons";
 import { useMixAudition } from "./mix-audition";
+import { comparisonVersions, MixComparison } from "./mix-comparison";
 import { MixTimeline } from "./mix-timeline";
 import { Art, useCatalog } from "./music";
 import { bpmMatchRate, type MixTweaks } from "./transition";
+
+const REASONS: Record<AdaptivePlan["reason"], string> = {
+	end: "Sem sobreposição · uma faixa de cada vez",
+	silence: "Sem sobreposição · encurta só o silêncio",
+	fade: "Transição limpa · acompanha a queda de volume",
+	pulse: "Transição limpa · batidas alinhadas",
+	bass: "Troca de graves · batidas alinhadas",
+};
 
 const FX_CONTROLS = [
 	{ key: "filterHz", name: "Frequência do filtro", min: 250, max: 18000, step: 50, initial: 18000, display: (value: number) => `${value} Hz` },
@@ -55,6 +64,7 @@ function MixDeck({ slot, track, analysis, candidates, onSelect }: {
 	const features = slot === "a" ? analysis.profile?.tail : analysis.profile?.head;
 	const power = features?.edge?.weighted_power;
 	const loudness = power ? measureLoudness(power, 0, power.length) : null;
+	const duration = analysis.profile ? `${clock(Math.round(analysis.profile.duration))} de áudio` : track?.seconds ? clock(track.seconds) : "";
 	function choose(entry: Entry) {
 		setSearching(false);
 		setInput("");
@@ -73,7 +83,7 @@ function MixDeck({ slot, track, analysis, candidates, onSelect }: {
 				<Art entry={track} />
 				<div className="names">
 					<b>{track?.title ?? "Selecione uma faixa"}</b>
-					<small>{track ? [track.artist, analysis.profile ? `${clock(Math.round(analysis.profile.duration))} de áudio` : track.seconds ? clock(track.seconds) : ""].filter(Boolean).join(" · ") : "Use a fila, a biblioteca ou a busca"}</small>
+					<small>{track ? [track.artist, duration].filter(Boolean).join(" · ") : "Use a fila, a biblioteca ou a busca"}</small>
 					<output className="mix-badges">
 						{analysis.loading && <span className="mix-badge"><SpinnerGap className="spin" /> Analisando…</span>}
 						{features && <>
@@ -128,13 +138,14 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	const analysisB = useTrackAnalysis(trackB);
 	const profileA = analysisA.profile;
 	const profileB = analysisB.profile;
-	const [suggestion, setSuggestion] = useState<{ a: Entry; b: Entry; plan: MixPlan }>();
-	const aiPlan = suggestion?.a === trackA && suggestion?.b === trackB ? suggestion?.plan : undefined;
-	const [style, setStyle] = useState<MixStyle>("bass_swap");
-	const [cueOut, setCueOut] = useState(2);
-	const [cueIn, setCueIn] = useState(1.5);
-	const [overlap, setOverlap] = useState(6);
-	const [bpmMatch, setBpmMatch] = useState(true);
+	const aiPlan = useMemo(() => profileA && profileB ? planMixLocal(profileA.tail, profileB.head) : null, [profileA, profileB]);
+	const [versions, setVersions] = useState<ReturnType<typeof comparisonVersions>>();
+	const edited = useRef(false);
+	const [style, setStyle] = useState<MixStyle>("clean");
+	const [cueOut, setCueOut] = useState(0);
+	const [cueIn, setCueIn] = useState(0);
+	const [overlap, setOverlap] = useState(4);
+	const [bpmMatch, setBpmMatch] = useState(false);
 	const [manualRate, setManualRate] = useState(1);
 	const [loop, setLoop] = useState(false);
 	const [bypass, setBypass] = useState(false);
@@ -145,32 +156,41 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	const secondsA = edgeSpan(profileA, trackA);
 	const secondsB = edgeSpan(profileB, trackB);
 	const maxOverlap = Math.min(12, secondsA, secondsB / manualRate);
-	const length = Math.min(overlap, maxOverlap);
+	const length = Math.min(overlap < 0.16 ? 0 : overlap, maxOverlap);
+	const rate = length ? manualRate : 1;
 	const maxCueOut = Math.min(MAX_MIX_CUE, Math.max(0, secondsA - length));
-	const maxCueIn = Math.min(MAX_MIX_CUE, Math.max(0, secondsB - length * manualRate));
+	const maxCueIn = Math.min(MAX_MIX_CUE, Math.max(0, secondsB - length * rate));
 	const out = Math.min(cueOut, maxCueOut);
 	const incoming = Math.min(cueIn, maxCueIn);
 	const detectedRate = profileA && profileB ? bpmMatchRate(profileA.tail.bpm, profileB.head.bpm) : 1;
 
-	useEffect(() => {
-		if (!trackA || !trackB || !profileA || !profileB) return;
-		let current = true;
-		void planMix(trackA, trackB).then((plan) => {
-			if (current && plan) setSuggestion({ a: trackA, b: trackB, plan });
-		}).catch(() => {});
-		return () => { current = false; };
-	}, [trackA, trackB, profileA, profileB]);
+	const suggested = aiPlan && aiPlan.cue_out === out && aiPlan.cue_in === incoming && aiPlan.seconds === length &&
+		aiPlan.style === style && bpmMatch === aiPlan.bpm_match && manualRate === (bpmMatch ? detectedRate : 1) && !Object.keys(tweaks).length;
+	function changePair() {
+		audition.stop("");
+		setVersions(undefined);
+		edited.current = false;
+		setStyle("clean");
+		setCueOut(0);
+		setCueIn(0);
+		setOverlap(4);
+		setManualRate(1);
+		setBpmMatch(false);
+		setTweaks({});
+	}
 
 	const weights = activeModel().weights;
 	const evaluation = useMemo(() => {
-		if (!profileA || !profileB) return null;
+		if (!profileA || !profileB || !length) return null;
 		const inputs = buildCandidateInputs(profileA.tail, profileB.head, out, incoming, length);
 		const scores = forwardProbs(weights, inputs.seq, inputs.glob);
-		return { ...inputs, scores, gain: candidateGain(profileA.tail, profileB.head, out, incoming, length) };
-	}, [profileA, profileB, out, incoming, length, weights]);
+		const gain = suggested && aiPlan ? aiPlan.gain_b : candidateGain(profileA.tail, profileB.head, out, incoming, length);
+		return { ...inputs, scores, gain };
+	}, [profileA, profileB, out, incoming, length, weights, suggested, aiPlan]);
 
-	function applySuggestion() {
+	const applySuggestion = useCallback(() => {
 		if (!aiPlan) return;
+		edited.current = false;
 		setStyle(aiPlan.style);
 		setCueOut(aiPlan.cue_out);
 		setCueIn(aiPlan.cue_in);
@@ -178,6 +198,14 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 		setBpmMatch(aiPlan.bpm_match);
 		setManualRate(aiPlan.bpm_match ? detectedRate : 1);
 		setTweaks({});
+	}, [aiPlan, detectedRate]);
+	useEffect(() => {
+		if (!edited.current && !audition.playing) applySuggestion();
+	}, [applySuggestion, audition.playing]);
+
+	function compare() {
+		if (!trackA || !trackB || !profileA || !profileB || !aiPlan) return;
+		setVersions(comparisonVersions([trackA, trackB], [profileA, profileB], aiPlan));
 	}
 
 	async function saveRecipe(rating: 0 | 1) {
@@ -199,7 +227,7 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 		if (!trackA || !trackB) return;
 		onAudition();
 		audition.start({ tracks: [trackA, trackB], cueOut: out, cueIn: incoming, overlap: length, style,
-			gainB: evaluation?.gain ?? 1, beatMs: profileA ? 60_000 / profileA.tail.bpm : 500, rate: manualRate, returnToTempo: bpmMatch });
+			gainB: evaluation?.gain ?? 1, beatMs: profileA ? 60_000 / profileA.tail.bpm : 500, rate, returnToTempo: bpmMatch });
 	}
 
 	return (
@@ -208,25 +236,27 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 				<button type="button" className="pill" onClick={onImportLocal}><UploadSimple /> Importar áudio</button>
 			</PageHeading>
 			<div className="mix-decks">
-				<MixDeck slot="a" track={trackA} analysis={analysisA} candidates={candidates} onSelect={(entry) => { if (audition.playing) audition.stop(); setPickedA(entry); }} />
-				<MixDeck slot="b" track={trackB} analysis={analysisB} candidates={candidates} onSelect={(entry) => { if (audition.playing) audition.stop(); setPickedB(entry); }} />
+				<MixDeck slot="a" track={trackA} analysis={analysisA} candidates={candidates} onSelect={(entry) => { if (entry !== trackA) { changePair(); setPickedA(entry); } }} />
+				<MixDeck slot="b" track={trackB} analysis={analysisB} candidates={candidates} onSelect={(entry) => { if (entry !== trackB) { changePair(); setPickedB(entry); } }} />
 			</div>
-			<section className="settings-card mix-stage" aria-labelledby="mix-timeline-heading">
+			{versions ? <MixComparison versions={versions} audition={audition} onAudition={onAudition} onClose={() => { audition.stop(""); setVersions(undefined); }} /> : <>
+			<section className="settings-card mix-stage" aria-labelledby="mix-timeline-heading" onChangeCapture={() => { edited.current = true; }}>
 				<div className="mix-stage-head">
-					<div><h2 id="mix-timeline-heading">Linha do tempo</h2><p className="settings-note">0 s marca a entrada do deck B. Arraste os cues nas duas faixas para ajustar a sobreposição.</p></div>
+					<div><h2 id="mix-timeline-heading">Linha do tempo</h2><p className="settings-note">{aiPlan ? `${suggested ? "Automix" : "Sugestão"}: ${REASONS[aiPlan.reason]}` : "Arraste os marcadores para ajustar a passagem."}</p></div>
 					<div className="connection-actions">
-						{aiPlan && <button type="button" className="pill" disabled={audition.playing} onClick={applySuggestion}><Sparkle /> Aplicar sugestão</button>}
+						{aiPlan && !suggested && <button type="button" className="pill" disabled={audition.playing} onClick={applySuggestion}><Sparkle /> Aplicar sugestão</button>}
+						{aiPlan && <button type="button" className="pill" disabled={audition.playing} onClick={compare}>Teste cego</button>}
 						<button type="button" className="pill accent" disabled={!trackA || !trackB} onClick={() => audition.playing ? audition.stop() : startAudition()}>
 							{audition.playing ? <><Stop weight="fill" /> Parar prévia</> : <><Play weight="fill" /> Testar transição</>}
 						</button>
 					</div>
 				</div>
 				<MixTimeline waveA={profileA?.tailWave} waveB={profileB?.headWave} secondsA={secondsA} secondsB={secondsB}
-					cueOut={out} cueIn={incoming} overlap={length} rate={manualRate} playhead={audition.playhead} disabled={audition.playing || !trackA || !trackB}
-					onCueOut={(value) => setCueOut(Math.max(0, Math.min(maxCueOut, value)))} onCueIn={(value) => setCueIn(Math.max(0, Math.min(maxCueIn, value)))} />
+					cueOut={out} cueIn={incoming} overlap={length} rate={rate} playhead={audition.playhead} disabled={audition.playing || !trackA || !trackB}
+					onCueOut={(value) => { edited.current = true; setCueOut(Math.max(0, Math.min(maxCueOut, value))); }} onCueIn={(value) => { edited.current = true; setCueIn(Math.max(0, Math.min(maxCueIn, value))); }} />
 				<div className="mix-monitor">
-					<output aria-live="polite">{audition.status || (aiPlan ? `Sugestão: ${MIX_STYLE_LABELS[aiPlan.style]}` : "Prévia pronta ao selecionar duas faixas.")}</output>
-					<fieldset className="segments mix-monitor-modes">
+					<output aria-live="polite">{audition.status || (trackA && trackB ? "0 s marca a entrada do deck B." : "Selecione duas faixas para ouvir a prévia.")}</output>
+					<fieldset className="segments mix-monitor-modes" disabled={!length}>
 						<legend className="sr-only">Comparação A/B com ganho compensado</legend>
 						<button type="button" aria-pressed={!bypass} onClick={() => setBypass(false)}>A · Com FX</button>
 						<button type="button" aria-pressed={bypass} onClick={() => setBypass(true)}>B · Bypass</button>
@@ -238,40 +268,43 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 					{[
 						{ name: "Cue de saída", value: out, min: 0, max: maxCueOut, step: 0.01, unit: `−${out.toFixed(2)} s do fim`, change: setCueOut },
 						{ name: "Cue de entrada", value: incoming, min: 0, max: maxCueIn, step: 0.01, unit: `+${incoming.toFixed(2)} s`, change: setCueIn },
-						{ name: "Sobreposição", value: length, min: Math.min(0.2, maxOverlap), max: maxOverlap, step: 0.01, unit: `${length.toFixed(2)} s`, change: setOverlap },
-						{ name: "Velocidade do deck B", value: manualRate, min: 0.92, max: 1.08, step: 0.001, unit: `${(manualRate * 100).toFixed(1)}%`, change: setManualRate },
-					].map(({ name, value, min, max, step, unit, change }) => <label className="mix-slider" key={name}>
+						{ name: "Sobreposição", value: length, min: 0, max: maxOverlap, step: 0.01, unit: `${length.toFixed(2)} s`, change: (value: number) => setOverlap(value > 0 && value < 0.16 ? (length ? 0 : 0.16) : value) },
+						{ name: "Velocidade do deck B", value: rate, min: 0.92, max: 1.08, step: 0.001, unit: `${(rate * 100).toFixed(1)}%`, change: setManualRate, disabled: !length },
+					].map(({ name, value, min, max, step, unit, change, disabled }) => <label className="mix-slider" key={name}>
 						<span>{name} <b>{unit}</b></span>
-						<input type="range" min={min} max={max} step={step} value={value} disabled={max <= min} aria-valuetext={unit} onChange={(event) => change(Number(event.target.value))} />
+						<input type="range" min={min} max={max} step={step} value={value} disabled={disabled || max <= min} aria-valuetext={unit} onChange={(event) => change(Number(event.target.value))} />
 					</label>)}
 				</fieldset>
 				<label className="setting">
 					<span>Sincronizar BPM <small>Preserva o tom e volta à velocidade original depois da entrada.</small></span>
-					<input type="checkbox" className="switch" disabled={audition.playing} checked={bpmMatch} onChange={(event) => { setBpmMatch(event.target.checked); setManualRate(event.target.checked ? detectedRate : 1); }} />
+					<input type="checkbox" className="switch" disabled={audition.playing || !length} checked={!!length && bpmMatch} onChange={(event) => { setBpmMatch(event.target.checked); setManualRate(event.target.checked ? detectedRate : 1); }} />
 				</label>
 			</section>
-			<section className="settings-card mix-stage" aria-labelledby="mix-fx-heading">
+			<section className="settings-card mix-stage" aria-labelledby="mix-fx-heading" onChangeCapture={() => { edited.current = true; }}>
 				<div className="mix-stage-head"><h2 id="mix-fx-heading">Efeitos de transição</h2><button type="button" className="text-link" disabled={!Object.keys(tweaks).length} onClick={() => { if (audition.playing) audition.stop(); setTweaks({}); }}>Restaurar preset</button></div>
-				<fieldset className="mix-styles" disabled={audition.playing}>
+				{!length && <p className="settings-note">Aumente a sobreposição para usar efeitos e avaliar a mistura.</p>}
+				<fieldset className="mix-styles" disabled={audition.playing || !length}>
 					<legend>Predefinições</legend>
 					<div className="mix-style-grid">
 						{MIX_STYLES.map((preset, index) => <button key={preset} type="button" className="mix-style-btn" aria-pressed={style === preset}
-							onClick={() => { setStyle(preset); setTweaks({}); }}>
+							onClick={() => { edited.current = true; setStyle(preset); setTweaks({}); }}>
 							<span className="mix-style-name">{MIX_STYLE_LABELS[preset]}</span>
 							{evaluation && <small>{Math.round(evaluation.scores[index] * 100)}%</small>}
 						</button>)}
 					</div>
 				</fieldset>
-				<div className="mix-sliders">
+				<fieldset className="mix-sliders" disabled={!length}>
+					<legend className="sr-only">Ajustes dos efeitos</legend>
 					{FX_CONTROLS.map(({ key, name, min, max, step, initial, display }) => <label className="mix-slider" key={key}>
 						<span>{name} <b>{tweaks[key] === undefined ? "Preset" : display(tweaks[key])}</b></span>
 						<input type="range" min={min} max={max} step={step} value={tweaks[key] ?? initial} onChange={(event) => setTweaks((previous) => ({ ...previous, [key]: Number(event.target.value) }))} />
 					</label>)}
-				</div>
-				<div className="mix-live-settings">
+				</fieldset>
+				<fieldset className="mix-live-settings" disabled={!length}>
+					<legend className="sr-only">Graves e eco</legend>
 					<label className="setting"><span>Troca de graves</span><input type="checkbox" className="switch" checked={tweaks.bassSwap ?? style === "bass_swap"} onChange={(event) => setTweaks({ ...tweaks, bassSwap: event.target.checked })} /></label>
 					<label className="setting"><span>Divisão do eco</span><select className="select-field" value={tweaks.echoBeats ?? 1} onChange={(event) => setTweaks({ ...tweaks, echoBeats: Number(event.target.value) })}><option value={0.25}>¼ de batida</option><option value={0.5}>½ batida</option><option value={0.75}>¾ de batida</option><option value={1}>1 batida</option></select></label>
-				</div>
+				</fieldset>
 				{evaluation && <div className="mix-metrics">
 					<span>Graves sobrepostos <b>{Math.round(evaluation.glob[7] * 100)}%</b></span>
 					<span>Ganho do deck B <b>{(20 * Math.log10(evaluation.gain)).toFixed(1)} dB</b></span>
@@ -282,6 +315,7 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 					<button type="button" className="pill quiet" disabled={!stats.votes} onClick={() => { if (exportVotesDataset()) onNotice("Dataset exportado."); }}><DownloadSimple /> Dataset ({stats.votes})</button>
 				</div>
 			</section>
+			</>}
 		</div>
 	);
 }

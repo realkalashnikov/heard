@@ -3,16 +3,18 @@ import type { Entry } from "../packages/core/src/catalog";
 import type { MixStyle } from "./automix";
 import { type MixTweaks, type PreparedDeck, prepare, scheduleTransition } from "./transition";
 
-type Preview = {
+export type Preview = {
 	tracks: [Entry, Entry];
 	cueOut: number;
 	cueIn: number;
 	overlap: number;
-	style: MixStyle;
+	style?: MixStyle;
 	gainB: number;
 	beatMs: number;
 	rate: number;
 	returnToTempo: boolean;
+	reference?: boolean;
+	onCompared?: () => void;
 };
 
 function waitForAudio(audio: HTMLAudioElement, signal: AbortSignal, position?: number) {
@@ -55,7 +57,7 @@ export function useMixAudition(loop: boolean, bypass: boolean, tweaks: MixTweaks
 	const session = useRef<{
 		decks: [PreparedDeck, PreparedDeck];
 		abort: AbortController;
-		raf: number;
+		timer: number;
 		fade?: ReturnType<typeof scheduleTransition>;
 	} | null>(null);
 	const options = useRef({ loop, bypass, tweaks, volume });
@@ -65,7 +67,7 @@ export function useMixAudition(loop: boolean, bypass: boolean, tweaks: MixTweaks
 		if (!active) return;
 		session.current = null;
 		active.abort.abort();
-		cancelAnimationFrame(active.raf);
+		clearTimeout(active.timer);
 		for (const deck of active.decks) deck.close();
 	}, []);
 	useEffect(() => dispose, [dispose]);
@@ -93,12 +95,12 @@ export function useMixAudition(loop: boolean, bypass: boolean, tweaks: MixTweaks
 		const a = prepare(preview.tracks[0]);
 		const b = prepare(preview.tracks[1]);
 		const abort = new AbortController();
-		const active = { decks: [a, b] as [PreparedDeck, PreparedDeck], abort, raf: 0, fade: undefined as ReturnType<typeof scheduleTransition> | undefined };
+		const active = { decks: [a, b] as [PreparedDeck, PreparedDeck], abort, timer: 0, fade: undefined as ReturnType<typeof scheduleTransition> | undefined };
 		session.current = active;
 		for (const deck of active.decks) {
 			deck.warmFx();
 			deck.setOutputLevel(volume * 0.76);
-			deck.setMixMonitor(bypass);
+			deck.setMixMonitor(preview.onCompared ? false : bypass);
 		}
 		const signal = abort.signal;
 		const fail = (error: unknown) => {
@@ -113,13 +115,16 @@ export function useMixAudition(loop: boolean, bypass: boolean, tweaks: MixTweaks
 			const tailEnd = a.audio.duration - preview.cueOut;
 			const bAvailable = (b.audio.duration - preview.cueIn) / preview.rate;
 			const overlap = Math.min(preview.overlap, tailEnd, bAvailable);
-			if (!Number.isFinite(overlap) || overlap < 0.16) throw new Error("Ajuste os cues para deixar áudio disponível nos dois decks.");
+			if (!Number.isFinite(overlap) || tailEnd <= 0 || bAvailable <= 0 || (overlap !== 0 && overlap < 0.16)) {
+				throw new Error("Ajuste os cues para deixar áudio disponível nos dois decks.");
+			}
+			if (a.atmos || b.atmos) throw new Error("Escolha duas gravações estéreo para ouvir a prévia.");
 			const mixStart = tailEnd - overlap;
 			const leadStart = Math.max(0, mixStart - 2.2);
 			// Trim the preview at B's media end, but allow the outgoing wet tail to ring.
 			const previewEnd = overlap + 2.35;
 			a.setGain(1);
-			b.setGain(0);
+			b.setGain(overlap ? 0 : 1);
 			b.rampRate(preview.rate, preview.rate, 0);
 			await Promise.all([
 				waitForAudio(a.audio, signal, leadStart),
@@ -128,42 +133,54 @@ export function useMixAudition(loop: boolean, bypass: boolean, tweaks: MixTweaks
 			if (signal.aborted) return;
 			await a.audio.play();
 			if (signal.aborted) return;
-			setStatus("Deck A · preparando a entrada");
+			setStatus(preview.onCompared ? "Ouvindo a passagem…" : "Deck A · preparando a entrada");
 			let starting = false;
 			let handedOff = false;
 			let lastPaint = -1;
 			function tick() {
 				if (signal.aborted) return;
 				const fade = active.fade;
-				const elapsed = fade?.elapsed() ?? a.audio.currentTime - mixStart;
-				if (Math.abs(elapsed - lastPaint) >= 0.03) {
+				const elapsed = fade?.elapsed() ?? (handedOff ? b.audio.currentTime - preview.cueIn : a.audio.currentTime - mixStart);
+				if (!preview.onCompared && Math.abs(elapsed - lastPaint) >= 0.03) {
 					setPlayhead(elapsed);
 					lastPaint = elapsed;
 				}
-				if (!starting && a.audio.currentTime >= mixStart) {
+				if (!starting && (a.audio.ended || a.audio.currentTime >= mixStart)) {
 					starting = true;
+					if (!overlap) a.audio.pause();
 					void b.audio.play().then(() => {
 						if (signal.aborted) return;
-						const seconds = Math.max(0.08, Math.min(overlap, a.audio.duration - a.audio.currentTime - 0.02));
-						active.fade = scheduleTransition(a, b, { ...preview, seconds, tweaks: options.current.tweaks });
-						setStatus("Deck A → Deck B · transição em andamento");
+						if (!overlap) {
+							handedOff = true;
+							if (!preview.onCompared) setStatus("Deck B · sem sobreposição");
+							return;
+						}
+						const left = tailEnd - a.audio.currentTime - 0.02;
+						if (left < overlap - 0.12) throw new Error("A entrada atrasou. Repita a prévia para ouvir a passagem inteira.");
+						const seconds = Math.max(0.08, Math.min(overlap, left));
+						const tweaks = preview.onCompared ? undefined : options.current.tweaks;
+						active.fade = scheduleTransition(a, b, { ...preview, seconds, tweaks });
+						if (!preview.onCompared) setStatus("Deck A → Deck B · transição em andamento");
 					}).catch(fail);
 				}
-				if (fade) {
-					const result = fade.update();
-					if (result.handedOff && !handedOff) {
-						handedOff = true;
-						setStatus("Deck B · cauda da transição");
-					}
-					if (result.finished && (elapsed >= previewEnd || b.audio.ended)) {
-						if (options.current.loop) void cycle().catch(fail);
-						else stop("Prévia concluída.");
-						return;
-					}
+				const result = fade?.update();
+				if (result?.handedOff && !handedOff) {
+					handedOff = true;
+					if (!preview.onCompared) setStatus("Deck B · fim da passagem");
 				}
-				active.raf = requestAnimationFrame(tick);
+				if ((result?.finished ?? handedOff) && (elapsed >= previewEnd || b.audio.ended)) {
+					if (!preview.onCompared && options.current.loop) void cycle().catch(fail);
+					else {
+						stop("Prévia concluída.");
+						preview.onCompared?.();
+					}
+					return;
+				}
+				// Edge can throttle painting to 1 Hz even during audible playback.
+				const untilCue = (mixStart - a.audio.currentTime) * 1000;
+				active.timer = window.setTimeout(tick, starting ? 16 : Math.max(4, Math.min(32, untilCue)));
 			}
-			active.raf = requestAnimationFrame(tick);
+			tick();
 		}
 		void Promise.all(active.decks.map(({ audio }) => waitForAudio(audio, signal)))
 			.then(() => { if (!signal.aborted) return cycle(); })

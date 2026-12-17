@@ -1953,7 +1953,10 @@ button.lyric-line:is(:hover, :focus-visible):not(.sung) {
 .mix-monitor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mix-monitor > output { flex: 1 1 200px; color: var(--soft); font-size: .86rem; }
 .mix-monitor-modes { margin: 0; }
-.mix-live-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 20px; }
+.mix-live-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 20px; margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+.mix-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px; }
+.mix-versions .pill { min-height: 52px; white-space: normal; }
+.mix-versions .pill[aria-pressed="true"] { color: var(--accent); background: var(--selection); }
 
 .mix-sliders {
 	display: grid;

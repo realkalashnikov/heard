@@ -18,7 +18,13 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 | --- | --- |
 | ![Palco de Letras com versos sincronizados e miniatura discreta no topo](docs/player-letras.png) | ![Transition Studio com o final de Ferrugem e o início de Que Tal](docs/analise-integral.webp) |
 
-**Antes de misturar.** No Transition Studio da [Vercel](https://realkalashnikov-heard.vercel.app/studio) ou do [Pages](https://realkalashnikov.github.io/heard/?tela=studio), escolha duas gravações ou importe seus arquivos. A duração seguida de **de áudio** vem da gravação decodificada. Se o Heard só conseguir analisar parte da faixa, a fila [espera a música terminar](docs/analise-sem-plano.webp) e o estúdio ainda permite ajustes manuais. [Como verificamos o final](docs/estado.md#análise-da-gravação-inteira).
+**Compare o Automix pelo ouvido.** No Transition Studio da [Vercel](https://realkalashnikov-heard.vercel.app/studio) ou do [Pages](https://realkalashnikov.github.io/heard/?tela=studio), escolha duas gravações ou importe seus arquivos. Assim que as duas durações mostrarem **de áudio**, o estúdio aplica a sugestão da fila. Abra **Teste cego**, ouça A, B e C até o fim e escolha sua preferida antes de **Revelar versões**. A ordem muda a cada rodada: Automix atual, motor anterior e Crossfade simples.
+
+| [Que Tal → Por Supuesto](docs/automix-limpa.webp) · 0,92 s sem efeitos | [Teste cego](docs/automix-teste-cego.webp) · [resultado no celular](docs/automix-teste-celular.webp) |
+| --- | --- |
+| ![O estúdio mantém Por Supuesto desde o início e acompanha a queda de volume de Que Tal](docs/automix-limpa.webp) | ![Três prévias embaralhadas, sem revelar qual usa o novo Automix](docs/automix-teste-cego.webp) |
+
+Dependendo do par, o Heard pode alinhar as batidas, trocar os graves, acompanhar uma queda de volume ou [só encurtar o silêncio](docs/automix-silencio.webp). Sem análise completa, a fila [espera a música terminar](docs/analise-sem-plano.webp). A comparação precisa de áudio estéreo acessível ao navegador; se só o player do YouTube estiver disponível, use **Importar áudio**. [Medições e limites do teste](docs/estado.md#automix-por-par-de-faixas).
 
 [Ver Letras em tela estreita](docs/letras-mobile.png). As capturas do palco e do controle vocal usam catálogo, capas e letras reais, com áudio de teste no Edge local.
 

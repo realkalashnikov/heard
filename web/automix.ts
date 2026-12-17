@@ -10,6 +10,7 @@ import {
 	phraseMarks,
 	sampleEdge,
 } from "./automix-analysis";
+import { type MixReason, transitionOptions } from "./automix-plan";
 import { linkedFileId, localRecording, readPreference, remember } from "./library";
 import { licensedStreamUrl, streamUrl } from "./music";
 
@@ -118,7 +119,8 @@ export type MixPlan = {
 	glob: number[];
 };
 
-export type HeardMix = MixPlan & { group: number };
+export type AdaptivePlan = MixPlan & { reason: MixReason };
+export type HeardMix = AdaptivePlan & { group: number };
 
 export type MixVote = {
 	style: MixStyle;
@@ -649,7 +651,7 @@ export function forwardProbs(
 	return probs;
 }
 
-export function detectTrailingQuietSec(rms: number[]): number {
+function detectTrailingQuietSec(rms: number[]): number {
 	let quietFrames = 0;
 	for (let i = rms.length - 1; i >= 0; i--) {
 		if (rms[i] < 0.14) quietFrames++;
@@ -729,7 +731,8 @@ function cueOptions(track: TrackFeatures, overlap: number, outgoing: boolean) {
 	return options;
 }
 
-export function planMixLocal(
+/** Frozen 04f9a90 planner, only for the studio's blind comparison. */
+export function referenceMix(
 	tail: TrackFeatures,
 	head: TrackFeatures,
 	model?: AutomixModel | null,
@@ -842,6 +845,34 @@ export function planMixLocal(
 	};
 }
 
+export function planMixLocal(tail: TrackFeatures, head: TrackFeatures, model?: AutomixModel | null): AdaptivePlan {
+	const weights = (model ?? activeModel()).weights;
+	const harmony = camelotCompatibility(tail.chroma, head.chroma);
+	const { cueOut, cueIn, options } = transitionOptions(tail, head, harmony);
+	const timing = { cue_out: cueOut, cue_in: cueIn, bpm_a: tail.bpm, bpm_b: head.bpm, beat_ms: 60_000 / tail.bpm };
+	let best: AdaptivePlan | undefined;
+	for (const { seconds, reason, bass, rate, score } of options) {
+		const inputs = buildCandidateInputs(tail, head, cueOut, cueIn, seconds);
+		const probs = forwardProbs(weights, inputs.seq, inputs.glob);
+		// Model scores rank musically viable options, never authorize a cut or an effect.
+		const swap = bass >= 0.16 && probs[1] >= 0.5;
+		const confidence = clamp(score + 0.08 * probs[7] + 0.08 * probs[swap ? 1 : 0], 0, 1);
+		if (best && best.confidence >= confidence) continue;
+		best = {
+			...timing, ...inputs, seconds, confidence, style_scores: probs.slice(0, 7),
+			style: swap ? "bass_swap" : "clean", reason: swap ? "bass" : reason,
+			bpm_match: Math.abs(rate - 1) >= 0.002,
+			gain_b: reason === "fade" ? 1 : Math.min(1.08, candidateGain(tail, head, cueOut, cueIn, seconds)),
+		};
+	}
+	if (best) return best;
+	// No overlap means no synthetic training example for a crossfade.
+	return {
+		...timing, reason: cueOut || cueIn ? "silence" : "end", seconds: 0, style: "clean",
+		bpm_match: false, gain_b: 1, confidence: 0, style_scores: [], seq: [], glob: [],
+	};
+}
+
 export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 	const fileId = entry.source === 'local' ? entry.id : linkedFileId(entry.id);
 	const key = fileId ? `local:${fileId}` : `${entry.licensedAudio ? 'licensed' : entry.source}:${entry.id}`;
@@ -950,14 +981,9 @@ export async function planMix(a: Entry, b: Entry): Promise<HeardMix | null> {
 	if (!outgoing) return null;
 	const incoming = await analyzeEntry(b);
 	if (!incoming) return null;
-	const model = currentModel();
-	const plan = nativeMix
-		? await invoke<MixPlan>("mix_plan", {
-				tail: outgoing.tail,
-				head: incoming.head,
-				model,
-			}).catch(() => planMixLocal(outgoing.tail, incoming.head, model))
-		: planMixLocal(outgoing.tail, incoming.head, model);
+	// The same policy runs in the browser and in the Tauri webview. Native builds
+	// still train the model head in Rust; a legacy IPC plan cannot bypass our gates.
+	const plan = planMixLocal(outgoing.tail, incoming.head);
 	return { ...plan, group: pairGroupHash(a.id, b.id) };
 }
 

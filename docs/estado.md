@@ -1,4 +1,14 @@
-# Estado da entrega · 16/12/2026
+# Estado da entrega · 17/12/2026
+
+## Automix por par de faixas
+
+**Catálogo real, Edge no Windows com Vite local.** [Que Tal → Por Supuesto](automix-limpa.webp): o motor anterior escolheu freio de vinil de 4,46 s, antecipou o fim em 11,42 s e pulou 8,08 s da entrada. O novo encurtou 1,56 s de silêncio final, preservou a abertura e escolheu 0,92 s de transição limpa em velocidade normal (108 e 80 BPM estimados). Na fila, o indicador apareceu em 46 amostras de 20 ms. Em 25 delas os **dois** decks tiveram RMS > 0,001 depois do ganho e em nenhuma os dois ficaram abaixo desse limiar. A saiu em 188,480 de 190,021 s.
+
+**Sem sobreposição.** Após salto pela régua, Por Supuesto → Doçura encurtou 1,96 s quando o plano ficou pronto a tempo. Última leitura de A a 184,764 de 186,721 s; B a 0,029 s, RMS 0,05259 a 0,051 s. Nenhum indicador. Em uma tentativa com menos de 6 s até o fim e análise ainda pendente, A seguiu até 186,694 s na última amostra. Na [prévia Que Tal → AEROMOÇA](automix-silencio.webp), A parou a 188,461 s e B começou em zero a 1×.
+
+**[Teste cego](automix-teste-cego.webp).** A pintura do Edge chegou a 1 Hz mesmo com a janela visível. A prévia disparada pela animação perdeu a entrada. Com o relógio de mídia, na rodada de Que Tal → Por Supuesto o motor anterior iniciou B em 8,08 s, o atual em zero com curva de 0,895 s e o Crossfade em zero. Ambos os decks ficaram abaixo de RMS 0,001 em 0/221, 0/45 e 7/199 janelas de 20 ms, respectivamente. [Revelação a 390 px](automix-teste-celular.webp); a 720 px com escala 2, Tab e Enter iniciaram e interromperam A sem marcar a prévia como ouvida. As medições verificam execução, não preferência musical. Falta a escuta humana.
+
+**Fixtures.** Os testes do planejador cobrem alinhamento com mudança de fase e velocidade, choque vocal, dinâmica, tonalidade, silêncio interrompido e recusa de efeito mesmo com pontuação alta. Os testes de áudio acima não exercitam o app instalado, a rede da Vercel nem o player incorporado do YouTube.
 
 ## Análise da gravação inteira
 

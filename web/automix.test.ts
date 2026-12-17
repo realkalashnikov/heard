@@ -4,10 +4,11 @@ import {
 	DEFAULT_MODEL,
 	extractTrackFeatures,
 	forwardProbs,
-	MIX_STYLES,
 	parseAutomixModel,
 	planMixLocal,
+	type TrackFeatures,
 } from "./automix";
+import { HZ } from "./automix-analysis";
 
 test("automix-v3 TS forwardProbs matches Colab PyTorch T4 parity vector", () => {
 	const parsed = parseAutomixModel(DEFAULT_MODEL);
@@ -29,7 +30,7 @@ test("automix-v3 TS forwardProbs matches Colab PyTorch T4 parity vector", () => 
 	}
 });
 
-test("extractTrackFeatures and planMixLocal produce bounded multi-style plans", () => {
+test("normalized features alone cannot authorize a cut or a mix", () => {
 	const sr = 22050;
 	const len = sr * 8;
 	const wavA = new Float32Array(len);
@@ -47,12 +48,80 @@ test("extractTrackFeatures and planMixLocal produce bounded multi-style plans", 
 	expect(featA.bpm).toBeLessThanOrEqual(185);
 
 	const plan = planMixLocal(featA, featB);
-	expect(MIX_STYLES).toContain(plan.style);
-	expect(plan.seconds).toBeGreaterThanOrEqual(2.5);
-	expect(plan.seconds).toBeLessThanOrEqual(10);
+	expect(plan).toMatchObject({ reason: "end", seconds: 0, cue_out: 0, cue_in: 0, bpm_match: false });
+});
+
+function beatTrack(bpm = 125, phase = 0) {
+	const frames = 24 * HZ;
+	const fill = (value: number) => Array<number>(frames).fill(value);
+	const period = 60 * HZ / bpm;
+	return {
+		rms: fill(0.6), low: fill(0.52), mid: fill(0.3), high: fill(0.1),
+		onset: fill(0).map((_, i) => Math.round((i - phase) / period) * period + phase - i).map(d => Math.abs(d) < 0.5 ? 1 : 0),
+		chroma: [1, 0, 0.4, 0, 0.8, 0.3, 0, 0.9, 0, 0.2, 0, 0.3], bpm, beat_conf: 0.68,
+		edge: { seconds: 24, weighted_power: fill(0.05), peak: fill(0.58), vocal: fill(0.1), phrases: [{ at: 20.16, strength: 0.84 }] },
+	} satisfies TrackFeatures;
+}
+
+test("locks strong attacks on a phrase without discarding the intro; resists a model demanding vinyl", () => {
+	const a = beatTrack();
+	const b = beatTrack();
+	const model = structuredClone(DEFAULT_MODEL);
+	model.weights.head_b[6] = 100;
+	model.weights.head_b[1] = 100;
+	const plan = planMixLocal(a, b, model);
+	expect(plan).toMatchObject({ reason: "bass", style: "bass_swap", cue_in: 0, cue_out: 0, seconds: 3.84, bpm_match: false });
 	expect(plan.style_scores.length).toBe(7);
 	expect(plan.seq.length).toBe(10);
 	expect(plan.glob.length).toBe(12);
+	const faster = planMixLocal(a, beatTrack(127), model);
+	expect(faster.bpm_match).toBe(true);
+	expect(faster.seconds).toBeGreaterThan(0);
+	const shifted = planMixLocal(a, beatTrack(125, 2), model);
+	expect(shifted.cue_in).toBe(0);
+	expect(shifted.seconds).toBeCloseTo(3.92);
+});
+
+test("strong beats do not override vocal collisions, bad phase, weak tempo, a key clash or different dynamics", () => {
+	const a = beatTrack();
+	a.edge.vocal.fill(0.8);
+	const duet = beatTrack();
+	duet.edge.vocal.fill(0.72);
+	const weak = beatTrack();
+	weak.beat_conf = 0.12;
+	const clash = beatTrack();
+	clash.chroma = [0, 0.8, 0, 0.3, 0, 0.3, 1, 0, 0.4, 0, 0.8, 0.2];
+	const quiet = beatTrack();
+	quiet.edge.weighted_power.fill(0.0003);
+	for (const b of [duet, weak, clash, quiet, beatTrack(125, 6), beatTrack(81)]) {
+		const plan = planMixLocal(a, b);
+		expect(plan).toMatchObject({ reason: "end", seconds: 0, cue_out: 0, cue_in: 0, bpm_match: false, gain_b: 1 });
+	}
+});
+
+test("a fading track with mismatched BPM yields a dry, short handoff; only contiguous silence is trimmed", () => {
+	const a = beatTrack(108);
+	const b = beatTrack(80);
+	a.edge.peak.fill(0.001, -41);
+	a.edge.weighted_power.fill(0.0001, -59);
+	b.edge.peak.fill(0, 0, 2);
+	b.edge.weighted_power.fill(0.0001, 0, 3);
+	b.edge.phrases = [{ at: 8.08, strength: 1 }];
+	const plan = planMixLocal(a, b);
+	expect(plan).toMatchObject({ reason: "fade", style: "clean", cue_out: 1.56, cue_in: 0, bpm_match: false, gain_b: 1 });
+	expect(plan.seconds).toBeCloseTo(0.92);
+	b.edge.weighted_power.fill(0.05);
+	b.edge.peak.fill(0.58);
+	expect(planMixLocal(a, b)).toMatchObject({ seconds: 0, reason: "silence", cue_out: 1.56, cue_in: 0 });
+	a.edge.peak[a.edge.peak.length - 3] = 0.02;
+	expect(planMixLocal(a, b).cue_out).toBe(0);
+	b.edge.peak.fill(0, 0, 22);
+	b.edge.weighted_power.fill(0, 0, 22);
+	a.edge.weighted_power.fill(0.05);
+	expect(planMixLocal(a, b)).toMatchObject({ seconds: 0, reason: "silence", cue_out: 0, cue_in: 0.8 });
+	b.edge.peak.fill(0);
+	b.edge.weighted_power.fill(0);
+	expect(planMixLocal(a, b)).toMatchObject({ seconds: 0, reason: "end", cue_out: 0, cue_in: 0 });
 });
 
 test("camelotCompatibility rewards identical/relative/fifth keys and penalizes tritone clash", () => {
