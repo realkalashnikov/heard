@@ -46,9 +46,11 @@ import { type MainPage, type Route, routeHref, useRoute } from "./routes";
 import { onProfileSync, pullLocalProfile } from "./sync";
 import {
 	automixStats,
+	checkMixParity,
 	type HeardMix,
 	voteMix,
 } from "./automix";
+import { followCommunity } from "./mix-community";
 import type { Transition } from "./transition";
 import { useLastfm } from "./lastfm";
 import { useHeardAccount } from "./account";
@@ -166,6 +168,7 @@ export function Studio() {
 	const bindingBusy = useRef(false);
 	const [lastMix, setLastMix] = useState<HeardMix | null>(null);
 	const [mixInfo, setMixInfo] = useState(() => automixStats());
+	useEffect(() => followCommunity(checkMixParity, () => setMixInfo(automixStats())), []);
 	function rateMix(rating: 0 | 1) {
 		if (!lastMix) return;
 		const sample = lastMix;

@@ -5,6 +5,8 @@ import type { LyricPrefs } from "../packages/core/src/lyrics";
 import type { HeardAccount } from "./account";
 import { SPONSOR_CATEGORIES, SPONSOR_CATEGORY_LABELS, type SponsorCategory } from "../packages/core/src/sponsorblock";
 import { type automixStats, exportVotesDataset, exportWeights, type HeardMix, importWeights, MIX_STYLE_LABELS, resetWeights } from "./automix";
+import { communityStatus, toggleContributions } from "./mix-community";
+import { ORIGINAL_HEAD } from "../packages/core/src/mix-learning";
 import { PageHeading } from "./browse";
 import { openExternalUrl } from "./external";
 import { Faders } from "./icons";
@@ -229,7 +231,17 @@ function PlaybackSettings({ transition, onTransition, skipPromotions, onSkipProm
 
 function AutomixSettings({ lastMix, stats, onRate, onOpen, onChangeModel, onNotice }: Automix & { onNotice: (message: string) => void }) {
 	const input = useRef<HTMLInputElement>(null);
+	const { enabled, connected, waiting, sent } = communityStatus();
+	const release = stats.release === "bundled" ? "original" : `${stats.release === ORIGINAL_HEAD ? "original" : "coletivo"} · ${stats.release.slice(0, 8)}`;
 	return <div className="automix-box">
+		<div className="mix-community">
+			<strong>Modelo {stats.custom ? "local" : release}</strong>
+			<span>{connected ? "Em dia" : "Neste dispositivo"}</span>
+		</div>
+		<p className="settings-note">{stats.custom ? "Restaure o modelo para voltar à versão distribuída pelo Heard." : "Você recebe as atualizações automaticamente, mesmo sem contribuir."}</p>
+		<Toggle label="Contribuir com o Automix" checked={enabled} onChange={toggleContributions}
+			hint="Enviar novas avaliações, medidas e ajustes de arquivos que posso usar para treino. Sem áudio, títulos ou dados da conta." />
+		{enabled && <output className="settings-note">{sent} {sent === 1 ? "avaliação enviada" : "avaliações enviadas"} · {waiting} na fila. Desativar descarta os envios pendentes.</output>}
 		{lastMix && <div className="connection-actions">
 			<span>Última: {MIX_STYLE_LABELS[lastMix.style]} · {lastMix.seconds.toFixed(1)} s</span>
 			<button type="button" className="chip" onClick={() => onRate(1)}>Boa</button>
@@ -237,7 +249,7 @@ function AutomixSettings({ lastMix, stats, onRate, onOpen, onChangeModel, onNoti
 		</div>}
 		<div className="connection-actions"><button type="button" className="pill accent" onClick={onOpen}><Faders /> Transition Studio</button></div>
 		<details className="settings-advanced">
-			<summary>Modelo Automix ({stats.votes} avaliações)</summary>
+			<summary>Modelo Automix ({stats.votes} {stats.votes === 1 ? "avaliação" : "avaliações"})</summary>
 			<div className="connection-actions">
 				<button type="button" className="pill" onClick={() => input.current?.click()}>Importar pesos</button>
 				<button type="button" className="pill quiet" onClick={() => { exportWeights(); onNotice("Pesos exportados."); }}>Exportar pesos</button>

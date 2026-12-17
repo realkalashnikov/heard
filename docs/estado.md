@@ -1,5 +1,13 @@
 # Estado da entrega · 17/12/2026
 
+## Automix coletivo
+
+**Distribuição.** Publicação no Blob privado da camada original do Colab `da231960`, reversão para `bundled` e restauração pelo digest verificadas. [Ajustes](automix-coletivo-1280.webp) e [fila no celular](automix-coletivo-390.webp) no Edge local com a API TypeScript, Blob real e PostgreSQL em memória (PGlite). Dois WAVs sintéticos de 32 s, contribuição desabilitada por padrão. Offline: uma avaliação em espera. Ao reconectar: `204`, uma enviada e zero na fila. Testados Tab e espaço, largura 390 px e 640 px com escala 2. O teste da API verificou nova tentativa sem duplicação, rejeição de metadados, dataset protegido, limite diário e paginação de 500 + 2 exemplos com inserção posterior excluída.
+
+**Treino de controle no Windows.** PyTorch CPU, 240 pares sintéticos, 189 de treino e 51 reservados: perda 0,858612 → 0,738142. Lote de 14 recusado. Cache de teste `5a1e639a` aceito pelo Edge e substituído pela versão original do servidor. O teste não gerou uma publicação coletiva. Faltam avaliações reais, escuta de uma candidata e execução do novo notebook na GPU. [Contrato e operação](automix-coletivo.md).
+
+**Revisão bfee8da publicada.** No Pages e na Vercel, as três prévias do teste cego terminaram com os WAVs de controle. A versão automática encurtou 1,52 s, com sinal nos dois elementos e zero janelas simultâneas acima de RMS 0,001. As duas gravações foram retiradas das bibliotecas de teste. Em uma nova busca de Que Tal, os dois sites receberam `503`, exigência de sessão do YouTube, tempo zero e nenhum byte de áudio decodificado pelo deck direto.
+
 ## Automix por par de faixas
 
 **Catálogo real, Edge no Windows com Vite local.** [Que Tal → Por Supuesto](automix-limpa.webp): o motor anterior escolheu freio de vinil de 4,46 s, antecipou o fim em 11,42 s e pulou 8,08 s da entrada. O novo encurtou 1,56 s de silêncio final, preservou a abertura e escolheu 0,92 s de transição limpa em velocidade normal (108 e 80 BPM estimados). Na fila, o indicador apareceu em 46 amostras de 20 ms. Em 25 delas os **dois** decks tiveram RMS > 0,001 depois do ganho e em nenhuma os dois ficaram abaixo desse limiar. A saiu em 188,480 de 190,021 s.

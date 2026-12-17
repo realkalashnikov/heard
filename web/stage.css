@@ -1118,6 +1118,7 @@ button.lyric-line:is(:hover, :focus-visible):not(.sung) {
 }
 
 .automix-box {
+	--accent-ink: white;
 	background: var(--tint);
 	border-radius: 16px;
 	padding: 14px 16px;
@@ -1127,6 +1128,12 @@ button.lyric-line:is(:hover, :focus-visible):not(.sung) {
 .automix-box .settings-note {
 	margin-top: 0;
 }
+
+.automix-box p.settings-note { margin-bottom: 12px; }
+.automix-box output { display: block; padding-bottom: 4px; }
+
+.mix-community { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.mix-community span { color: var(--soft); font-size: .8rem; }
 
 .switch {
 	-webkit-appearance: none;

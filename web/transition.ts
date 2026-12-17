@@ -1,4 +1,5 @@
 import type { Entry } from "../packages/core/src/catalog";
+import type { Recipe } from "../packages/core/src/mix-learning";
 import type { MixStyle } from "./automix";
 import { isAtmosFile, spatialOutput, type SpatialOutput } from "./atmos";
 import { linkedFileId, localRecording } from "./library";
@@ -27,14 +28,7 @@ type FxGraph = {
 	cleanupNodes: AudioNode[];
 };
 
-export type MixTweaks = {
-	bassSwap?: boolean;
-	filterHz?: number;
-	resonance?: number;
-	echo?: number;
-	echoBeats?: number;
-	reverb?: number;
-};
+export type MixTweaks = Recipe["tweaks"];
 
 export type PreparedDeck = {
 	audio: HTMLAudioElement;

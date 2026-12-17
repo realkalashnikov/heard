@@ -1,6 +1,9 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import defaultModelJson from "../packages/core/src/automix-v3-weights.json";
 import type { Entry } from "../packages/core/src/catalog";
+import { MIX_STYLES, type MixStyle, type Recipe } from "../packages/core/src/mix-learning";
+import { contribute, globalHead, globalRelease, modelBase, pairFingerprint } from "./mix-community";
+import { bpmMatchRate } from "./transition";
 import { analysisAudio } from "./analysis-audio";
 import {
 	type EdgeAnalysis,
@@ -19,24 +22,7 @@ const BINS = 16;
 export const MAX_MIX_CUE = 14;
 const SQRT_2_OVER_PI = Math.sqrt(2 / Math.PI);
 
-export type MixStyle =
-	| "clean"
-	| "bass_swap"
-	| "lowpass_sweep"
-	| "highpass_exit"
-	| "echo_out"
-	| "reverb_wash"
-	| "vinyl_brake";
-
-export const MIX_STYLES: readonly MixStyle[] = [
-	"clean",
-	"bass_swap",
-	"lowpass_sweep",
-	"highpass_exit",
-	"echo_out",
-	"reverb_wash",
-	"vinyl_brake",
-] as const;
+export { MIX_STYLES, type MixStyle };
 
 export const MIX_STYLE_LABELS: Record<MixStyle, string> = {
 	clean: "Transição limpa",
@@ -61,6 +47,7 @@ export type TrackFeatures = {
 };
 
 export type TrackProfile = {
+	local: boolean;
 	head: TrackFeatures;
 	tail: TrackFeatures;
 	headWave: number[];
@@ -120,7 +107,7 @@ export type MixPlan = {
 };
 
 export type AdaptivePlan = MixPlan & { reason: MixReason };
-export type HeardMix = AdaptivePlan & { group: number };
+export type HeardMix = AdaptivePlan & { group: number; pair?: string };
 
 export type MixVote = {
 	style: MixStyle;
@@ -130,6 +117,7 @@ export type MixVote = {
 	bpm_match: boolean;
 	group: number;
 	source?: "auto" | "studio";
+	recipe?: Recipe;
 };
 
 export const DEFAULT_MODEL = defaultModelJson as unknown as AutomixModel;
@@ -924,6 +912,7 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 		const tail = analyzeEdge(totalLen - sliceLen, "tail");
 
 		const profile: TrackProfile = {
+			local: Boolean(fileId),
 			head: head.features,
 			tail: tail.features,
 			headWave: head.wave,
@@ -946,12 +935,39 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 	return job;
 }
 
+let localCache: { raw: string; model: AutomixModel | null } | undefined;
+let communityCache: AutomixModel | undefined;
+
 export function currentModel(): AutomixModel | null {
-	return parseAutomixModel(readPreference<unknown>(MODEL_KEY, null));
+	const base = readPreference<string | null>(`${MODEL_KEY}-base`, null);
+	if (base && base !== modelBase()) return null;
+	try {
+		const raw = localStorage.getItem(`heard:${MODEL_KEY}`);
+		if (!raw) return null;
+		if (localCache?.raw !== raw) localCache = { raw, model: parseAutomixModel(JSON.parse(raw)) };
+		return localCache.model;
+	} catch { return null; }
 }
 
 export function activeModel(): AutomixModel {
-	return currentModel() ?? DEFAULT_MODEL;
+	const local = currentModel();
+	if (local) return local;
+	const head = globalHead();
+	if (!head) return DEFAULT_MODEL;
+	if (communityCache?.weights.head_w === head.head_w) return communityCache;
+	communityCache = {
+		...DEFAULT_MODEL,
+		weights: { ...DEFAULT_MODEL.weights, head_w: head.head_w, head_b: head.head_b },
+		meta: head.dataset === "gtzan" ? DEFAULT_MODEL.meta : { dataset: head.dataset, train_candidates: head.train, val_candidates: head.validation, val_loss: head.loss, parity_sigmoid: head.parity },
+	};
+	return communityCache;
+}
+
+export function checkMixParity(head: NonNullable<ReturnType<typeof globalHead>>) {
+	const seq = Array.from({ length: 10 }, (_, r) => Array.from({ length: 16 }, (_, c) => 0.05 + 0.9 * (r * 16 + c) / 159));
+	const glob = Array.from({ length: 12 }, (_, i) => 0.1 + 0.8 * i / 11);
+	const values = forwardProbs({ ...DEFAULT_MODEL.weights, head_w: head.head_w, head_b: head.head_b }, seq, glob);
+	return values.every((p, i) => Math.abs(p - head.parity[i]) < 0.0001);
 }
 
 export function automixStats() {
@@ -964,6 +980,7 @@ export function automixStats() {
 		votes: votes.length,
 		studioCount,
 		custom,
+		release: globalRelease(),
 		meta: model.meta,
 	};
 }
@@ -984,18 +1001,22 @@ export async function planMix(a: Entry, b: Entry): Promise<HeardMix | null> {
 	// The same policy runs in the browser and in the Tauri webview. Native builds
 	// still train the model head in Rust; a legacy IPC plan cannot bypass our gates.
 	const plan = planMixLocal(outgoing.tail, incoming.head);
-	return { ...plan, group: pairGroupHash(a.id, b.id) };
+	const pair = plan.seconds ? await pairFingerprint(outgoing, incoming) : undefined;
+	return { ...plan, group: pairGroupHash(a.id, b.id), pair };
 }
 
-export async function recordMixVote(vote: MixVote): Promise<boolean> {
+export async function recordMixVote(vote: MixVote, pair?: string): Promise<boolean> {
 	const rows = [...readPreference<MixVote[]>(VOTES_KEY, []), vote].slice(-1024);
 	remember(VOTES_KEY, rows);
+	if (pair) contribute(vote, pair);
 	if (!nativeMix || rows.length < 12) return false;
+	const base = modelBase();
 	const updated = await invoke<AutomixModel | null>("mix_train", {
 		rows,
-		current: currentModel(),
+		current: activeModel(),
 	});
-	if (updated) {
+	if (updated && base === modelBase()) {
+		remember(`${MODEL_KEY}-base`, base);
 		remember(MODEL_KEY, updated);
 		return true;
 	}
@@ -1011,7 +1032,8 @@ export async function voteMix(mix: HeardMix, rating: 0 | 1) {
 		bpm_match: mix.bpm_match,
 		group: mix.group,
 		source: "auto",
-	});
+		recipe: { cueOut: mix.cue_out, cueIn: mix.cue_in, seconds: mix.seconds, gainB: mix.gain_b, rate: mix.bpm_match ? bpmMatchRate(mix.bpm_a, mix.bpm_b) : 1, tweaks: {} },
+	}, mix.pair);
 }
 
 function downloadJson(filename: string, data: unknown) {
@@ -1036,13 +1058,14 @@ export function exportVotesDataset() {
 	// Compatible directly with notebooks/train_automix_colab.ipynb studio_dataset_path!
 	downloadJson(`heard-${MODEL_VERSION}-studio-dataset.json`, {
 		version: MODEL_VERSION,
-		samples: votes.map(({ style, seq, glob, rating, bpm_match, source }) => ({
+		samples: votes.map(({ style, seq, glob, rating, bpm_match, source, recipe }) => ({
 			style,
 			seq,
 			glob,
 			rating,
 			bpm_match,
 			source: source ?? "auto",
+			recipe,
 		})),
 	});
 	return true;
@@ -1052,6 +1075,7 @@ export function importWeights(jsonText: string) {
 	try {
 		const parsed = parseAutomixModel(JSON.parse(jsonText));
 		if (!parsed) return false;
+		localStorage.removeItem(`heard:${MODEL_KEY}-base`);
 		remember(MODEL_KEY, parsed);
 		return true;
 	} catch {
@@ -1061,4 +1085,5 @@ export function importWeights(jsonText: string) {
 
 export function resetWeights() {
 	localStorage.removeItem(`heard:${MODEL_KEY}`);
+	localStorage.removeItem(`heard:${MODEL_KEY}-base`);
 }

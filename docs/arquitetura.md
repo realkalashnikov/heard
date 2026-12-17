@@ -1,5 +1,7 @@
 # Onde uma mudança entra
 
+**[Aprendizado coletivo](automix-coletivo.md).** `web/mix-community.ts` separa atualização pública e contribuição opcional. O contrato em `packages/core/src/mix-learning.ts` é verificado pelo cliente e por `server/automix/`. As avaliações ficam no Neon; o modelo ativo fica no Blob privado. A seleção musical continua em `planMixLocal`.
+
 | Fluxo | Caminho | Contrato que deve sobreviver |
 | --- | --- | --- |
 | Buscar e tocar | `web/studio.tsx` → `web/music.tsx` → `/api/music` → `server/music.ts` | O mesmo `Entry` identifica a gravação em busca, biblioteca e fila. `artists` guarda os créditos ordenados e seus IDs; `artist` continua sendo o texto para integrações e filas antigas. `web/track-credits.tsx` abre coleções com as rotas do app. Recomendações `next=` alimentam o Autoplay da fila sem sobrescrever escolhas do usuário. |

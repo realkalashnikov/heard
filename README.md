@@ -18,6 +18,14 @@ Player de música para navegador e aplicativo, com catálogo do YouTube Music, l
 | --- | --- |
 | ![Palco de Letras com versos sincronizados e miniatura discreta no topo](docs/player-letras.png) | ![Transition Studio com o final de Ferrugem e o início de Que Tal](docs/analise-integral.webp) |
 
+**Automix coletivo.** Em [Ajustes na Vercel](https://realkalashnikov-heard.vercel.app/ajustes) ou [no Pages](https://realkalashnikov.github.io/heard/?tela=ajustes), selecione **Transição → Automix** para conferir a versão. Você recebe atualizações sem precisar importar pesos. O modelo inicial é o original do Colab. [Veja os critérios de treino e publicação](docs/automix-coletivo.md).
+
+| [Atualizações automáticas](docs/automix-coletivo-1280.webp) | [Contribuição opcional](docs/automix-coletivo-390.webp) |
+| --- | --- |
+| ![Versão do Automix com o envio desligado](docs/automix-coletivo-1280.webp) | ![Uma avaliação de teste enviada após a reconexão no Edge local](docs/automix-coletivo-390.webp) |
+
+Ative **Contribuir com o Automix** para enviar novas avaliações de pares de arquivos que você tem autorização para usar no treino. No estúdio, avalie uma mistura com **Boa transição** ou **Marcar como ruim**. São enviados a nota, medidas musicais, um código do par e os ajustes, sem áudio, títulos ou dados da conta. Desative para apagar os envios pendentes. O histórico anterior permanece no dispositivo.
+
 **Compare o Automix pelo ouvido.** No Transition Studio da [Vercel](https://realkalashnikov-heard.vercel.app/studio) ou do [Pages](https://realkalashnikov.github.io/heard/?tela=studio), escolha duas gravações ou importe seus arquivos. Assim que as duas durações mostrarem **de áudio**, o estúdio aplica a sugestão da fila. Abra **Teste cego**, ouça A, B e C até o fim e escolha sua preferida antes de **Revelar versões**. A ordem muda a cada rodada: Automix atual, motor anterior e Crossfade simples.
 
 | [Que Tal → Por Supuesto](docs/automix-limpa.webp) · 0,92 s sem efeitos | [Teste cego](docs/automix-teste-cego.webp) · [resultado no celular](docs/automix-teste-celular.webp) |

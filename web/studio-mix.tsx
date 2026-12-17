@@ -10,6 +10,7 @@ import { PageHeading } from "./browse";
 import { DownloadSimple, Play, Sparkle, SpinnerGap, Stop, ThumbsDown, ThumbsUp, UploadSimple } from "./icons";
 import { useMixAudition } from "./mix-audition";
 import { comparisonVersions, MixComparison } from "./mix-comparison";
+import { pairFingerprint } from "./mix-community";
 import { MixTimeline } from "./mix-timeline";
 import { Art, useCatalog } from "./music";
 import { bpmMatchRate, type MixTweaks } from "./transition";
@@ -138,7 +139,8 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	const analysisB = useTrackAnalysis(trackB);
 	const profileA = analysisA.profile;
 	const profileB = analysisB.profile;
-	const aiPlan = useMemo(() => profileA && profileB ? planMixLocal(profileA.tail, profileB.head) : null, [profileA, profileB]);
+	const model = activeModel();
+	const aiPlan = useMemo(() => profileA && profileB ? planMixLocal(profileA.tail, profileB.head, model) : null, [profileA, profileB, model]);
 	const [versions, setVersions] = useState<ReturnType<typeof comparisonVersions>>();
 	const edited = useRef(false);
 	const [style, setStyle] = useState<MixStyle>("clean");
@@ -179,7 +181,7 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 		setTweaks({});
 	}
 
-	const weights = activeModel().weights;
+	const weights = model.weights;
 	const evaluation = useMemo(() => {
 		if (!profileA || !profileB || !length) return null;
 		const inputs = buildCandidateInputs(profileA.tail, profileB.head, out, incoming, length);
@@ -209,10 +211,15 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	}
 
 	async function saveRecipe(rating: 0 | 1) {
-		if (!trackA || !trackB || !evaluation || saving) return;
+		if (!trackA || !trackB || !profileA || !profileB || !evaluation || saving) return;
 		setSaving(true);
 		try {
-			const promoted = await recordMixVote({ style, seq: evaluation.seq, glob: evaluation.glob, rating, bpm_match: bpmMatch, group: pairGroupHash(trackA.id, trackB.id), source: "studio" });
+			const pair = await pairFingerprint(profileA, profileB);
+			const promoted = await recordMixVote({
+				style, seq: evaluation.seq, glob: evaluation.glob, rating, bpm_match: bpmMatch,
+				group: pairGroupHash(trackA.id, trackB.id), source: "studio",
+				recipe: { cueOut: out, cueIn: incoming, seconds: length, gainB: evaluation.gain, rate, tweaks },
+			}, pair);
 			setStats(automixStats());
 			onModelUpdated();
 			onNotice(promoted ? "Avaliação salva. O modelo atualizado passou na validação local." : "Avaliação salva neste dispositivo.");
