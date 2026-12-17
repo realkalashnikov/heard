@@ -1,5 +1,7 @@
 # Heard
 
+**YouTube no player web:** transferências interrompidas continuam no primeiro byte faltante. Se a conexão falhar sem progresso, o servidor reduz o bloco. [Controle silencioso no Edge](docs/geme-intervalos.webp) · [Buscar Geme Baixo](https://realkalashnikov-heard.vercel.app/buscar?q=geme+baixo).
+
 Antes de oferecer o vídeo, o player tenta outro formato de áudio compatível da mesma faixa, preservando a posição. [Geme Baixo em pausa após troca para AAC](docs/geme-aac.webp) · [Abrir busca](https://realkalashnikov.github.io/heard/?tela=buscar&q=geme+baixo).
 
 **[Discord → Mostrar no perfil](https://realkalashnikov-heard.vercel.app/integracoes/discord)** · [Pages](https://realkalashnikov.github.io/heard/?tela=integracoes/discord) · [Ver os 11 controles](docs/discord-atividades.webp). Ative **Termo pesquisado** para compartilhar uma busca confirmada, ou **Jam** para mostrar a participação sem divulgar convites. **Mixando agora** acompanha a transição.

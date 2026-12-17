@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**Retomada parcial no servidor web.** Referência: [NodeLink, transmissão por blocos](https://github.com/PerformanC/NodeLink/blob/dev/src/sources/youtube/YouTube.ts#L5016-L5253). Fixtures verificaram retomada no byte faltante, redução do intervalo e recomposição dos cabeçalhos. [Edge local](geme-intervalos.webp): cinco intervalos contíguos de Geme Baixo, 243,692 s offline. FFmpeg decodificou Geme Baixo e Resenha 011 em ambos os formatos. Não houve falha induzida nessa medição real.
+
 **Troca de formato.** No Edge local com armazenamento isolado e play bloqueado, uma falha induzida na primeira URL de Geme Baixo acionou uma única requisição alternativa de fonte AAC real. Elemento em pausa, readyState 4, posição 87 s e duração 243,692313 s. [Captura](geme-aac.webp). Ambos os formatos dependem do YouTube. Não confirma continuidade em reprodução nem execução no Tauri.
 
 **Presença contextual.** Edge com armazenamento isolado, sem login: [11 controles](discord-atividades.webp), termo e Jam desligados, termo indisponível ao desativar a aba Buscar. Testes do construtor de atividade cobrem busca durante reprodução, Jam, transição, música desativada e Ajustes. Falta observar esses novos textos no perfil de outra conta.

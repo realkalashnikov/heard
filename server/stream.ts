@@ -23,6 +23,7 @@ export type AudioCandidate = {
 };
 
 type ResolvedStream = {
+	itag?: number;
 	url: string;
 	mime: string;
 	contentLength?: number;
@@ -197,6 +198,7 @@ async function resolveStream(
 					continue;
 				}
 				const resolved: ResolvedStream = {
+					itag: format.itag,
 					url: format.url,
 					mime: format.mime_type.split(";")[0]?.trim() || "audio/webm",
 					contentLength: format.content_length,
@@ -261,36 +263,56 @@ async function fetchUpstream(
 
 // A successful status can still be followed by a truncated body. Only commit a
 // bounded range to the browser once the whole requested interval is available.
-export async function readCatalogRange(load: () => Promise<Response>, range: string, total: number, signal: AbortSignal) {
-	const expected = `${range.replace('=', ' ')}/${total}`;
+export async function readCatalogRange(load: (part: string) => Promise<Response>, range: string, total: number, signal: AbortSignal) {
 	const [start, end] = range.slice(6).split('-').map(Number);
 	const size = end - start + 1;
-	for (let attempt = 0; ; attempt++) {
+	if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_CHUNK || end >= total) throw new Error('Intervalo inválido');
+	const bytes = new Uint8Array(size);
+	let offset = 0;
+	let limit = size;
+	let headers: Headers | undefined;
+	let failures = 0;
+	while (offset < size) {
 		signal.throwIfAborted();
+		const before = offset;
+		const last = Math.min(end, start + offset + limit - 1);
 		try {
-			const response = await load();
+			const response = await load(`bytes=${start + offset}-${last}`);
 			if (!response.ok && response.status < 500) return response;
+			const expected = `bytes ${start + offset}-${last}/${total}`;
 			if (response.status !== 206 || response.headers.get('content-range') !== expected || !response.body) {
 				void response.body?.cancel();
 				throw new Error('Intervalo de áudio inválido');
 			}
-			const bytes = new Uint8Array(size);
+			if (headers && headers.get('etag') !== response.headers.get('etag')) {
+				void response.body.cancel();
+				offset = 0;
+				headers = undefined;
+				throw new Error('A edição de áudio mudou');
+			}
+			headers ??= new Headers(response.headers);
 			const reader = response.body.getReader();
-			let offset = 0;
 			while (true) {
 				const { value, done } = await reader.read();
 				if (done) break;
-				if (offset + value.length > size) { void reader.cancel(); throw new Error('Intervalo excedido'); }
+				if (start + offset + value.length > last + 1) { void reader.cancel(); offset = before; throw new Error('Intervalo excedido'); }
 				bytes.set(value, offset);
 				offset += value.length;
 			}
-			if (offset !== size) throw new Error('Intervalo incompleto');
-			return new Response(bytes, { status: 206, headers: response.headers });
+			if (start + offset !== last + 1) throw new Error('Intervalo incompleto');
 		} catch (error) {
-			if (signal.aborted || attempt >= 2) throw error;
-			await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)));
+			if (signal.aborted || ++failures > 2) throw error;
+			if (start + offset === last + 1) offset = before;
+			if (offset === before) {
+				limit = Math.max(65536, Math.ceil(limit / 2));
+				await new Promise(resolve => setTimeout(resolve, 100 * failures));
+			}
 		}
 	}
+	const result = new Response(bytes, { status: 206, headers });
+	result.headers.set('Content-Range', `bytes ${start}-${end}/${total}`);
+	result.headers.set('Content-Length', String(size));
+	return result;
 }
 
 export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
@@ -378,13 +400,17 @@ export async function streamHandler(req: IncomingMessage, res: ServerResponse) {
 					? `bytes=0-${resolved.contentLength - 1}`
 					: undefined;
 
-		const load = () => fetchUpstream(resolved, upstreamRange, abort.signal);
+		const load = (part = upstreamRange) => fetchUpstream(resolved, part, abort.signal);
 		const read = () => 'client' in resolved && parsed.kind === 'partial' && upstreamRange && resolved.contentLength
 			? readCatalogRange(load, upstreamRange, resolved.contentLength, abort.signal) : load();
 		let upstream = await read();
 		if ('client' in resolved && (upstream.status === 403 || upstream.status === 410)) {
 			void upstream.body?.cancel();
-			resolved = await resolveStream(videoId, codec, true);
+			const fresh = await resolveStream(videoId, codec, true);
+			if (fresh.itag !== resolved.itag || fresh.mime !== resolved.mime || fresh.contentLength !== resolved.contentLength) {
+				throw new Error('Formato alterado durante a renovação do áudio');
+			}
+			resolved = fresh;
 			upstream = await read();
 		}
 

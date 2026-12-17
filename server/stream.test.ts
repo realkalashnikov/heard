@@ -3,11 +3,27 @@ import { parseByteRange, pickAudioFormat, readCatalogRange } from "./stream";
 
 test('não entrega corpo truncado nem bytes de outro intervalo ao player', async () => {
 	const range = (body: string, start: number) => new Response(body, {status: 206, headers: {'Content-Range': `bytes ${start}-${start+2}/9`}});
-	const responses = [range('a',3),range('abc',0),range('def',3)];
-	const result = await readCatalogRange(async () => responses.shift() ?? Response.error(), 'bytes=3-5', 9, new AbortController().signal);
+	const responses = [range('d',3),range('abc',0),new Response('ef', {status:206,headers:{'Content-Range':'bytes 4-5/9','Content-Length':'2'}})];
+	const parts: string[] = [];
+	const result = await readCatalogRange(async part => { parts.push(part); return responses.shift() ?? Response.error(); }, 'bytes=3-5', 9, new AbortController().signal);
+	expect(parts).toEqual(['bytes=3-5','bytes=4-5','bytes=4-5']);
+	expect(result.headers.get('content-length')).toBe('3');
+	expect(result.headers.get('content-range')).toBe('bytes 3-5/9');
 	expect(await result.text()).toBe('def');
 	const denied = new Response(null, {status:429});
 	expect(await readCatalogRange(async () => denied, 'bytes=3-5', 9, new AbortController().signal)).toBe(denied);
+});
+
+test('reduz o bloco após falha sem progresso e recompõe os bytes em ordem', async () => {
+	const parts: string[] = [];
+	const result = await readCatalogRange(async part => {
+		parts.push(part);
+		if (parts.length === 1) throw new Error('reset');
+		return new Response(new Uint8Array(65536).fill(parts.length), {status:206,headers:{'Content-Range':`${part.replace('=', ' ')}/131072`}});
+	}, 'bytes=0-131071', 131072, new AbortController().signal);
+	expect(parts).toEqual(['bytes=0-131071','bytes=0-65535','bytes=65536-131071']);
+	const data = new Uint8Array(await result.arrayBuffer());
+	expect([data[65535],data[65536]]).toEqual([2,3]);
 });
 
 test("parseByteRange clamps open and large ranges to max chunk", () => {
