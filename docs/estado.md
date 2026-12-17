@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**[Memória de passagens](mix-memory.webp).** Fixture no Edge: filtro reduziu duas passagens a uma favorita; editar a mesma nota duas vezes deixou um único voto local. A edição não substitui contribuições já enviadas. Não houve teste entre contas reais. Pesos e votos antigos sem proprietário não são atribuídos a um perfil. Sincronização entre dispositivos e validação de áudio ainda pendentes.
+
 **[Avaliação contextual](feedback.webp).** Fixture isolada no Edge de Que Tal ⇢ Por Supuesto registrou 1 no callback positivo. O player passa a oferecer nota após a entrega da mistura, não no início. Sem envio da fixture à comunidade. Avisos duram 8 s e distinguem pausa inesperada de recuperação do relógio de efeitos.
 
 **Controles e mesh.** [Edge 1280](short1280.webp), [390](short390.webp) e [fundo](mesh.webp). Menu de modos aberto por clique. Com redução de movimento desligada em fixture RMS 0,12 a transformação chegou a escala 1,136. Não comprova sincronismo musical real ou desempenho em hardware modesto.

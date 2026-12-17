@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
 	useCallback,
+	useLayoutEffect,
 	useEffect,
 	useMemo,
 	useRef,
@@ -47,11 +48,13 @@ import { type MainPage, type Route, routeHref, useRoute } from "./routes";
 import { onProfileSync, pullLocalProfile } from "./sync";
 import {
 	automixStats,
+	selectMixProfile,
 	checkMixParity,
 	voteMix,
 } from "./automix";
 import { followCommunity } from "./mix-community";
 import { MixFeedback, type MixReceipt } from './mix-feedback';
+import { MixHistory, useMixMemory } from './mix-memory';
 import type { Transition } from "./transition";
 import { useLastfm } from "./lastfm";
 import { useHeardAccount } from "./account";
@@ -168,15 +171,23 @@ export function Studio() {
 	const bindingTarget = useRef<typeof player.current | undefined>(undefined);
 	const bindingBusy = useRef(false);
 	const owner = account.signedIn ? account.id : 'guest';
+	const memory = useMixMemory(owner);
 	const [receipt, setReceipt] = useState<MixReceipt | null>(null);
 	const lastMix = receipt?.owner === owner ? receipt?.mix ?? null : null;
 	const [mixInfo, setMixInfo] = useState(() => automixStats());
+	useLayoutEffect(() => {
+		selectMixProfile(owner, memory.options.learn);
+		setMixInfo(automixStats());
+	}, [owner, memory.options.learn]);
 	useEffect(() => followCommunity(checkMixParity, () => setMixInfo(automixStats())), []);
-	function rateMix(rating: 0 | 1) {
-		if (!lastMix) return;
-		const sample = lastMix;
-		setReceipt(null);
-		void voteMix(sample, rating)
+	function rateMix(rating: 0 | 1, row = receipt) {
+		if (!row || row.owner !== owner) return;
+		const sample = row.mix;
+		const existing = memory.rows.find(r => r.id === row.id);
+		if (!existing || existing.rating === rating) return;
+		memory.change(row.id, { rating, reason: undefined });
+		if (row.id === receipt?.id) setReceipt(null);
+		void voteMix(sample, rating, row.id, existing.rating !== undefined)
 			.then((promoted) => {
 				setMixInfo(automixStats());
 				setNotice(
@@ -909,7 +920,7 @@ export function Studio() {
 								skipPromotions, sponsorCategories, onSponsorCategory: toggleSponsorCategory,
 								onSkipPromotions: (enabled) => { setSkipPromotions(enabled); remember("sponsorblock", enabled); },
 							}}
-							automix={{ lastMix, stats: mixInfo, onRate: rateMix, onOpen: () => go("mix"), onChangeModel: () => setMixInfo(automixStats()) }}
+							automix={{ history: <MixHistory memory={memory} vote={(row, rating) => rateMix(rating, row)}/>, lastMix, stats: mixInfo, onRate: rateMix, onOpen: () => go("mix"), onChangeModel: () => setMixInfo(automixStats()) }}
 							lyrics={lyricPrefs}
 							onLyrics={patchLyricPrefs}
 							updates={updates}
@@ -942,10 +953,15 @@ export function Studio() {
 					onSave={player.saveOfficialPosition} onClose={player.closeOfficial} />
 			) : player.current && track && (
 				<AudioDeck
+					owner={owner}
+					taste={memory.taste}
 					key={player.deckAttempt}
 					itemKey={player.current.key}
 					onMix={(mix, from, to, key) => {
-						if (owner) setReceipt({ mix, from, to, key, owner, id: crypto.randomUUID(), time: Date.now() });
+						if (!owner) return;
+						const row = { mix, from, to, key, owner, id: crypto.randomUUID(), time: Date.now() };
+						memory.add(row);
+						setReceipt(row);
 					}}
 					onMixEnd={player.endMix}
 					onStepMix={player.startStepMix}
@@ -996,7 +1012,7 @@ export function Studio() {
 				/>
 			)}
 
-			{lastMix && receipt && receipt.key === player.current?.key && !player.mix && !toastText && !player.state.needsGesture &&
+			{memory.options.prompt && lastMix && receipt && receipt.key === player.current?.key && !player.mix && !toastText && !player.state.needsGesture &&
 				<MixFeedback key={receipt.id} receipt={receipt} onRate={rateMix}/>}
 			{player.state.needsGesture && !activeError ? (
 				<div className="toast resume-toast">

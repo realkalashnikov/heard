@@ -1,5 +1,7 @@
 # Heard
 
+**[Minhas transições](docs/mix-memory.webp)** · Em [Ajustes → Reprodução](https://realkalashnikov-heard.vercel.app/ajustes), salve uma passagem, edite a nota ou indique o que melhorar. O coração da transição é independente do coração da música. Histórico e personalização ficam neste dispositivo, separados por perfil.
+
 **[Avalie a passagem](docs/feedback.webp)** depois de uma mistura do Automix na barra ou em Tocando agora. A última avaliação pendente também fica em [Ajustes](https://realkalashnikov-heard.vercel.app/ajustes).
 
 **[Barra compacta](docs/short1280.webp)** · [Celular](docs/short390.webp) · [Fundo da capa](docs/mesh.webp) · [Ajustes](https://realkalashnikov-heard.vercel.app/ajustes). O menu `…` reúne repetição, aleatório, fila e estúdio. Em Aparência, escolha movimento automático, estático, flutuante ou musical.

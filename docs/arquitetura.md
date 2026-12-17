@@ -1,5 +1,7 @@
 # Onde uma mudança entra
 
+`web/mix-memory.tsx` guarda até 48 passagens recentes e 64 favoritas por perfil local. `mix-taste.ts` ajusta a classificação pela duração, troca de graves e hash do par ordenado, sem criar candidatos. Sem nota ou favorito a passagem é neutra. O identificador da passagem substitui o voto em edições locais. A troca de perfil invalida planos pendentes e resultados de treino em andamento.
+
 **[Aprendizado coletivo](automix-coletivo.md).** `web/mix-community.ts` separa atualização pública e contribuição opcional. O contrato em `packages/core/src/mix-learning.ts` é verificado pelo cliente e por `server/automix/`. As avaliações ficam no Neon; o modelo ativo fica no Blob privado. A seleção musical continua em `planMixLocal`.
 
 | Fluxo | Caminho | Contrato que deve sobreviver |

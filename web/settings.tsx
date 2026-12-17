@@ -44,6 +44,7 @@ type Playback = {
 	onSponsorCategory: (category: SponsorCategory) => void;
 };
 type Automix = {
+	history: React.ReactNode;
 	lastMix: HeardMix | null;
 	stats: ReturnType<typeof automixStats>;
 	onRate: (rating: 0 | 1) => void;
@@ -234,11 +235,12 @@ function PlaybackSettings({ transition, onTransition, skipPromotions, onSkipProm
 	</section>;
 }
 
-function AutomixSettings({ lastMix, stats, onRate, onOpen, onChangeModel, onNotice }: Automix & { onNotice: (message: string) => void }) {
+function AutomixSettings({ history, lastMix, stats, onRate, onOpen, onChangeModel, onNotice }: Automix & { onNotice: (message: string) => void }) {
 	const input = useRef<HTMLInputElement>(null);
 	const { enabled, connected, waiting, sent } = communityStatus();
 	const release = stats.release === "bundled" ? "original" : `${stats.release === ORIGINAL_HEAD ? "original" : "coletivo"} · ${stats.release.slice(0, 8)}`;
 	return <div className="automix-box">
+		{history}
 		<div className="mix-community">
 			<strong>Modelo {stats.custom ? "local" : release}</strong>
 			<span>{connected ? "Em dia" : "Neste dispositivo"}</span>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import type { Entry } from "../packages/core/src/catalog";
+import type { Taste } from '../packages/core/src/mix-taste';
 import {
 	SPONSOR_CATEGORY_LABELS,
 	type SponsorCategory,
@@ -141,6 +142,8 @@ export type TransportEvent = {
 type Handoff = { event: TransportEvent; visual?: ActiveMix };
 export type RepeatMode = "off" | "all" | "one";
 export type DeckProps = {
+	owner?: string;
+	taste: Taste[];
 	itemKey: string;
 	next?: QueueItem;
 	transition: Transition;
@@ -161,6 +164,8 @@ export type DeckProps = {
 };
 
 export function AudioDeck({
+	owner,
+	taste,
 	itemKey,
 	next,
 	transition,
@@ -189,10 +194,11 @@ export function AudioDeck({
 		fade: ReturnType<typeof scheduleTransition>;
 		visual: ActiveMix | null;
 		sample?: HeardMix;
+		owner?: string;
 	} | null>(null);
 	const stepSource = useRef<{ from: QueueItem; deck: PreparedDeck; targetKey: string } | null>(null);
-	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd, onStepMix });
-	plan.current = { next, transition, onAdvance, onMix, onMixEnd, onStepMix };
+	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd, onStepMix, taste, owner });
+	plan.current = { next, transition, onAdvance, onMix, onMixEnd, onStepMix, taste, owner };
 	const latest = useRef({
 		onEvent,
 		onStreamFailure,
@@ -302,6 +308,7 @@ export function AudioDeck({
 		let advancing = false;
 		let pendingHandoff: { deck: PreparedDeck } | null = null;
 		let plannedKey = "";
+		let plannedTaste = plan.current.taste;
 		let mixPlan: HeardMix | null = null;
 		let mixTimer = 0;
 		let preanalyzedSelf = false;
@@ -388,7 +395,7 @@ export function AudioDeck({
 			}
 			if (result.handedOff) {
 				const { sample, visual } = fading;
-				if (sample && visual?.toKey === itemKey && !audio.paused && !audio.error && !fading.deck.audio.error && !buffering) {
+				if (sample && fading.owner === plan.current.owner && visual?.toKey === itemKey && !audio.paused && !audio.error && !fading.deck.audio.error && !buffering) {
 					plan.current.onMix(sample, visual.from.track.title, track.title, itemKey);
 				}
 				clearActiveMix();
@@ -598,6 +605,7 @@ export function AudioDeck({
 			}
 		};
 		function advance(overlap: number, mix: HeardMix | null = null) {
+			const mixOwner = plan.current.owner;
 			const next = plan.current.next;
 			if (pendingHandoff) return true;
 			if (!next || spare.current?.key !== next.key || advancing) return false;
@@ -667,7 +675,7 @@ export function AudioDeck({
 						duration: fade.duration,
 						elapsed: fade.elapsed,
 					};
-					tail.current = { deck, fade, visual, sample: mix ? { ...mix, seconds: fade.duration } : undefined };
+					tail.current = { deck, fade, visual, owner: mixOwner, sample: mix ? { ...mix, seconds: fade.duration } : undefined };
 				} else {
 					incomingDeck.setGain(1);
 					incomingDeck.rampRate(1, 1, 0);
@@ -693,7 +701,7 @@ export function AudioDeck({
 			const next = plan.current.next;
 			const incoming = spare.current?.deck;
 			if (!next || spare.current?.key !== next.key || !incoming || deck.atmos || incoming.atmos ||
-				plan.current.transition !== "automix" || plannedKey !== next.key || !mixPlan ||
+				plan.current.transition !== "automix" || plannedTaste !== plan.current.taste || plannedKey !== next.key || !mixPlan ||
 				!(incoming.audio.duration >= mixPlan.seconds * 1.08 + mixPlan.cue_in)) return null;
 			return mixPlan;
 		}
@@ -868,14 +876,16 @@ export function AudioDeck({
 				if (
 					next &&
 					transition === "automix" &&
-					next.key !== plannedKey &&
+					(next.key !== plannedKey || plannedTaste !== plan.current.taste) &&
 					(remaining <= 55 || audio.duration <= 65)
 				) {
 					plannedKey = next.key;
+					const preferences = plan.current.taste;
+					plannedTaste = preferences;
 					mixPlan = null;
-					void planMix(track, next.track)
+					void planMix(track, next.track, plan.current.taste)
 						.then((planned) => {
-							if (active && plannedKey === next.key) mixPlan = planned;
+							if (active && plannedKey === next.key && plannedTaste === preferences) mixPlan = planned;
 						})
 						.catch(() => {});
 				}
