@@ -1,5 +1,7 @@
 # Heard
 
+Antes de oferecer o vídeo, o player tenta outro formato de áudio compatível da mesma faixa, preservando a posição. [Geme Baixo em pausa após troca para AAC](docs/geme-aac.webp) · [Abrir busca](https://realkalashnikov.github.io/heard/?tela=buscar&q=geme+baixo).
+
 **[Discord → Mostrar no perfil](https://realkalashnikov-heard.vercel.app/integracoes/discord)** · [Pages](https://realkalashnikov.github.io/heard/?tela=integracoes/discord) · [Ver os 11 controles](docs/discord-atividades.webp). Ative **Termo pesquisado** para compartilhar uma busca confirmada, ou **Jam** para mostrar a participação sem divulgar convites. **Mixando agora** acompanha a transição.
 
 **Áudio direto.** O Heard verifica blocos do catálogo e tenta novamente se o servidor interromper a transferência. [Teste silencioso de Geme Baixo e Resenha 011 no Edge local](docs/audio-geme-resenha.webp) · [Buscar na Vercel](https://realkalashnikov-heard.vercel.app/buscar?q=geme+baixo) · [Pages](https://realkalashnikov.github.io/heard/?tela=buscar&q=geme+baixo).

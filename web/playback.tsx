@@ -12,6 +12,7 @@ import { analyzeEntry, type HeardMix, type MixStyle, planMix } from "./automix";
 import type { SpatialOutput } from './atmos';
 import { readPreference, remember } from "./library";
 import { watchMediaClock } from './media-clock';
+import { streamUrl } from './music';
 import { directStreamFailure, streamNeedsSession, streamSessionFailure } from "./stream-failure";
 import { canUseYouTubeFallback, rememberYouTubeFallback } from "./youtube-fallback";
 import {
@@ -263,6 +264,7 @@ export function AudioDeck({
 		let needsGesture = false;
 		let playAttempt = 0;
 		let playPending = false;
+		let triedAlternate = false;
 
 		function tryPlay() {
 			if (!wantsPlayback || !active) return;
@@ -578,7 +580,7 @@ export function AudioDeck({
 		const onPause = () => {
 			clearWait();
 			buffering = false;
-			if (audio.paused && !audio.ended && !audio.error && !needsGesture) {
+			if (audio.paused && !audio.ended && !audio.error && !needsGesture && !(triedAlternate && !ready && deferredSeek !== null)) {
 				abandonStep();
 				cancelHandoff();
 				finishFade(true);
@@ -726,6 +728,20 @@ export function AudioDeck({
 			if (deck.source === 'licensed') {
 				emit('error', 'Não foi possível tocar a edição da distribuidora neste dispositivo.');
 				return;
+			}
+			if (deck.source === 'stream' && audio.src && !triedAlternate) {
+				const aac = new URL(audio.src).searchParams.get('codec') !== 'aac';
+				if (audio.canPlayType(aac ? 'audio/mp4; codecs="mp4a.40.2"' : 'audio/webm; codecs="opus"')) {
+					triedAlternate = true;
+					deferredSeek = positionOf();
+					++playAttempt;
+					playPending = ready = buffering = false;
+					sponsorQuery = '';
+					audio.src = streamUrl(track.id, aac ? 'aac' : 'opus');
+					emit(wantsPlayback ? 'loading' : 'paused');
+					startIfRequested();
+					return;
+				}
 			}
 			// A paused preload must never open a video. Skip the diagnostic HEAD when
 			// the listener already chose what to do with a failed catalog stream.
