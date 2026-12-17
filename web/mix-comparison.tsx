@@ -13,6 +13,7 @@ export function comparisonVersions(tracks: [Entry, Entry], profiles: [TrackProfi
 		return {
 			name,
 			preview: {
+				preserveAttack: 'reason' in p && p.reason === 'tail',
 				tracks, reference, style: p.style, cueOut: p.cue_out, cueIn: p.cue_in, overlap: p.seconds,
 				gainB: p.gain_b, beatMs: p.beat_ms, returnToTempo: p.bpm_match,
 				rate: p.bpm_match ? bpmMatchRate(p.bpm_a, p.bpm_b) : 1,

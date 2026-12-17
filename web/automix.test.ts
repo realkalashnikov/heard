@@ -99,6 +99,17 @@ test("strong beats do not override vocal collisions, bad phase, weak tempo, a ke
 	}
 });
 
+test('a strong intro can enter over a measured decay but not over sustained music or a vocal collision', () => {
+	const a = beatTrack(108), b = beatTrack(80);
+	a.edge.weighted_power.fill(0.0001, -20);
+	for (let i = 1; i <= 20; i++) a.edge.peak[a.edge.peak.length-i] = i * 0.003;
+	expect(planMixLocal(a,b)).toMatchObject({reason:'tail',seconds:0.8, gain_b:1, cue_in:0, cue_out:0, bpm_match:false});
+	a.edge.vocal.fill(0.8); b.edge.vocal.fill(0.8);
+	expect(planMixLocal(a,b).seconds).toBe(0);
+	a.edge.vocal.fill(0.1); a.edge.peak.fill(0.06, -20);
+	expect(planMixLocal(a,b).seconds).toBe(0);
+});
+
 test("a fading track with mismatched BPM yields a dry, short handoff; only contiguous silence is trimmed", () => {
 	const a = beatTrack(108);
 	const b = beatTrack(80);

@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**[Saída suave](automix-saida.webp).** Edge local, áudio real em fila isolada, elementos mudos e destino desconectado. Por Supuesto → Doçura passou de zero para 0,60 s planejados; em 30 amostras de 20 ms ambos avançaram, B desde 0,000094 s, A pausou a 184,777 s. A avaliação apareceu. Doçura → Geme Baixo passou de zero para 1,40 s no planejador. Não houve avaliação auditiva. O esquema coletivo atual não representa a entrada em ganho integral, então essa receita não é enviada.
+
 **[Memória de passagens](mix-memory.webp).** Fixture no Edge: filtro reduziu duas passagens a uma favorita; editar a mesma nota duas vezes deixou um único voto local. A edição não substitui contribuições já enviadas. Não houve teste entre contas reais. Pesos e votos antigos sem proprietário não são atribuídos a um perfil. Sincronização entre dispositivos e validação de áudio ainda pendentes.
 
 **[Avaliação contextual](feedback.webp).** Fixture isolada no Edge de Que Tal ⇢ Por Supuesto registrou 1 no callback positivo. O player passa a oferecer nota após a entrega da mistura, não no início. Sem envio da fixture à comunidade. Avisos duram 8 s e distinguem pausa inesperada de recuperação do relógio de efeitos.

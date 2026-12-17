@@ -176,7 +176,8 @@ export function bufferedSeconds(audio: HTMLAudioElement) {
 export function scheduleTransition(
 	a: PreparedDeck,
 	b: PreparedDeck,
-	{ seconds, gainB, style, beatMs, rate = 1, returnToTempo = true, tweaks, reference = false }: {
+	{ seconds, gainB, style, beatMs, rate = 1, returnToTempo = true, tweaks, reference = false, preserveAttack = false }: {
+		preserveAttack?: boolean;
 		seconds: number;
 		gainB: number;
 		style?: MixStyle;
@@ -192,10 +193,10 @@ export function scheduleTransition(
 	const start = clock ? audioTime + 0.02 : performance.now() / 1000;
 	const duration = Math.max(0.08, seconds);
 	const scheduled = clock && a.scheduleFade("out", 1, duration, start)
-		&& b.scheduleFade("in", gainB, duration, start);
+		&& (preserveAttack || b.scheduleFade("in", gainB, duration, start));
 	if (!scheduled) {
 		a.setGain(1);
-		b.setGain(0);
+		b.setGain(preserveAttack ? 1 : 0);
 	} else if (style && (style !== "clean" || reference)) {
 		a.applyMixEffect("outgoing", style, duration, beatMs, 1, start, reference);
 		b.applyMixEffect("incoming", style, duration, beatMs, gainB, start, reference);
@@ -232,7 +233,7 @@ export function scheduleTransition(
 				if (!scheduled) {
 					const phase = Math.min(1, time / duration) * Math.PI / 2;
 					a.setGain(Math.cos(phase));
-					b.setGain(gainB * Math.sin(phase));
+					if (!preserveAttack) b.setGain(gainB * Math.sin(phase));
 				}
 				if (time >= duration) {
 					handedOff = true;

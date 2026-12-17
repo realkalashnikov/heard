@@ -638,7 +638,8 @@ export function AudioDeck({
 			pendingHandoff = handoff;
 			incomingDeck.setVocalLevel(latest.current.vocalLevel);
 			incomingDeck.setOutputLevel(volumeLevel);
-			incomingDeck.setGain(gapless ? 1 : 0);
+			const preserveAttack = mix?.reason === 'tail';
+			incomingDeck.setGain(gapless || preserveAttack ? 1 : 0);
 			incomingDeck.rampRate(rate, rate, 0);
 			void incoming.play().then(() => {
 				if (pendingHandoff !== handoff) return;
@@ -649,7 +650,7 @@ export function AudioDeck({
 					return;
 				}
 				const left = durationOf() - audio.currentTime - 0.02 - (mix?.cue_out ?? 0);
-				if (mix && !gapless && !audio.ended && left < overlap - 0.12) {
+				if (mix && !preserveAttack && !gapless && !audio.ended && left < overlap - 0.12) {
 					// A late play() missed the attack. Do not squeeze a bar into a partial beat.
 					incoming.pause();
 					incomingDeck.clearMixEffect();
@@ -661,6 +662,7 @@ export function AudioDeck({
 				if (mode !== "gapless" && !gapless && left > 0.08) {
 					const style = mix?.style;
 					const fade = scheduleTransition(deck, incomingDeck, {
+						preserveAttack,
 						seconds: Math.min(seconds, left),
 						gainB: mix?.gain_b ?? 1,
 						style,
@@ -712,7 +714,10 @@ export function AudioDeck({
 			const left = audio.duration - audio.currentTime - mix.cue_out;
 			if (left <= 0 || (!mix.seconds && left <= 0.006)) return mix.cue_out > 0 && advance(0, mix);
 			const delay = left - mix.seconds;
-			if (delay <= 0.006) return mix.seconds > 0 && delay >= -0.08 && advance(mix.seconds, mix);
+			if (delay <= 0.006) {
+				if (mix.reason === 'tail' && left >= 0.16) return advance(Math.min(left, mix.seconds), mix);
+				return mix.seconds > 0 && delay >= -0.08 && advance(mix.seconds, mix);
+			}
 			// Wake just before the cue, then consult the media clock again after buffering or a seek.
 			if (delay < 0.4 && (mix.seconds || mix.cue_out)) {
 				mixTimer = window.setTimeout(() => {

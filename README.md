@@ -1,5 +1,7 @@
 # Heard
 
+**[Automix na fila](docs/automix-saida.webp)** · Se a primeira música já está acabando suavemente e a próxima começa forte, o Heard reduz só a saída para preservar o início da próxima. [Abrir o Transition Studio](https://realkalashnikov-heard.vercel.app/studio).
+
 **[Minhas transições](docs/mix-memory.webp)** · Em [Ajustes → Reprodução](https://realkalashnikov-heard.vercel.app/ajustes), salve uma passagem, edite a nota ou indique o que melhorar. O coração da transição é independente do coração da música. Histórico e personalização ficam neste dispositivo, separados por perfil.
 
 **[Avalie a passagem](docs/feedback.webp)** depois de uma mistura do Automix na barra ou em Tocando agora. A última avaliação pendente também fica em [Ajustes](https://realkalashnikov-heard.vercel.app/ajustes).

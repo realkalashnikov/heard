@@ -19,6 +19,7 @@ const REASONS: Record<AdaptivePlan["reason"], string> = {
 	end: "Sem sobreposição · uma faixa de cada vez",
 	silence: "Sem sobreposição · encurta só o silêncio",
 	fade: "Transição limpa · acompanha a queda de volume",
+	tail: 'Saída suave · preserva o primeiro ataque da próxima faixa',
 	pulse: "Transição limpa · batidas alinhadas",
 	bass: "Troca de graves · batidas alinhadas",
 };
@@ -214,7 +215,7 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 		if (!trackA || !trackB || !profileA || !profileB || !evaluation || saving) return;
 		setSaving(true);
 		try {
-			const pair = await pairFingerprint(profileA, profileB);
+			const pair = suggested && aiPlan?.reason === 'tail' ? undefined : await pairFingerprint(profileA, profileB);
 			const promoted = await recordMixVote({
 				style, seq: evaluation.seq, glob: evaluation.glob, rating, bpm_match: bpmMatch,
 				group: pairGroupHash(trackA.id, trackB.id), source: "studio",
@@ -234,6 +235,7 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 		if (!trackA || !trackB) return;
 		onAudition();
 		audition.start({ tracks: [trackA, trackB], cueOut: out, cueIn: incoming, overlap: length, style,
+			preserveAttack: Boolean(suggested && aiPlan?.reason === 'tail'),
 			gainB: evaluation?.gain ?? 1, beatMs: profileA ? 60_000 / profileA.tail.bpm : 500, rate, returnToTempo: bpmMatch });
 	}
 

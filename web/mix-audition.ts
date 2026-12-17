@@ -8,6 +8,7 @@ export type Preview = {
 	cueOut: number;
 	cueIn: number;
 	overlap: number;
+	preserveAttack?: boolean;
 	style?: MixStyle;
 	gainB: number;
 	beatMs: number;
@@ -124,7 +125,7 @@ export function useMixAudition(loop: boolean, bypass: boolean, tweaks: MixTweaks
 			// Trim the preview at B's media end, but allow the outgoing wet tail to ring.
 			const previewEnd = overlap + 2.35;
 			a.setGain(1);
-			b.setGain(overlap ? 0 : 1);
+			b.setGain(overlap && !preview.preserveAttack ? 0 : 1);
 			b.rampRate(preview.rate, preview.rate, 0);
 			await Promise.all([
 				waitForAudio(a.audio, signal, leadStart),

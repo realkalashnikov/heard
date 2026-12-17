@@ -864,7 +864,7 @@ export function planMixLocal(tail: TrackFeatures, head: TrackFeatures, model?: A
 			...timing, ...inputs, seconds, confidence, style_scores: probs.slice(0, 7),
 			style: swap ? "bass_swap" : "clean", reason: swap ? "bass" : reason,
 			bpm_match: Math.abs(rate - 1) >= 0.002,
-			gain_b: reason === "fade" ? 1 : Math.min(1.08, candidateGain(tail, head, cueOut, cueIn, seconds)),
+			gain_b: reason === "fade" || reason === 'tail' ? 1 : Math.min(1.08, candidateGain(tail, head, cueOut, cueIn, seconds)),
 		};
 	}
 	if (best) return best;
@@ -1020,6 +1020,10 @@ export function pairGroupHash(aId: string, bId: string): number {
 	return group;
 }
 
+export function recordingGroup(a: Entry, b: Entry) {
+	return pairGroupHash(profileKey(a), profileKey(b));
+}
+
 export async function planMix(a: Entry, b: Entry, rows: Taste[] = []): Promise<HeardMix | null> {
 	const outgoing = await analyzeEntry(a);
 	if (!outgoing) return null;
@@ -1027,9 +1031,10 @@ export async function planMix(a: Entry, b: Entry, rows: Taste[] = []): Promise<H
 	if (!incoming) return null;
 	// The same policy runs in the browser and in the Tauri webview. Native builds
 	// still train the model head in Rust; a legacy IPC plan cannot bypass our gates.
-	const group = pairGroupHash(profileKey(a), profileKey(b));
+	const group = recordingGroup(a, b);
 	const plan = planMixLocal(outgoing.tail, incoming.head, undefined, { rows, group });
-	const pair = plan.seconds ? await pairFingerprint(outgoing, incoming) : undefined;
+	// The current collective schema only describes a two-sided fade.
+	const pair = plan.seconds && plan.reason !== 'tail' ? await pairFingerprint(outgoing, incoming) : undefined;
 	return { ...plan, group, pair };
 }
 

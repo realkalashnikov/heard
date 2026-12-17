@@ -1,7 +1,7 @@
 import type { TrackFeatures } from "./automix";
 import { HZ, measureLoudness } from "./automix-analysis";
 
-export type MixReason = "end" | "silence" | "fade" | "pulse" | "bass";
+export type MixReason = "end" | "silence" | "fade" | "tail" | "pulse" | "bass";
 
 // A cue discards audio. Measure both original channels before normalization and
 // leave two frames for the attack/decay and a possibly partial last frame.
@@ -72,6 +72,19 @@ export function transitionOptions(tail: TrackFeatures, head: TrackFeatures, harm
 		const length = Math.round(Math.min(2.4, a.soft + b.soft, available / 3) * HZ);
 		const { voices } = rhythm(tail, head, end, start, length, 1);
 		if (voices <= 0.08) options.push({ seconds: length / HZ, score: 0.55, bass: 0, rate: 1, reason: "fade" });
+	}
+	// A full-level first attack needs unity gain from its first sample. Overlap
+	// only an already decaying, low-peak tail, never a sustained ending.
+	if (b.soft < 0.08 && a.soft >= 0.48 && tail.edge && head.edge && Math.abs(a.level - b.level) <= 8) {
+		const peak = tail.edge.peak;
+		let length = 0;
+		while (length < Math.round(Math.min(1.8, a.soft, available / 3) * HZ) && peak[end - length - 1] <= 0.08) length++;
+		if (length >= 10) {
+			const first = Math.max(...peak.slice(end - length, end - length + 5));
+			const last = Math.max(...peak.slice(end - 5, end));
+			const { voices } = rhythm(tail, head, end, start, length, 1);
+			if (last < first * 0.5 && voices <= 0.08) options.push({ seconds: length / HZ, score: 0.52, bass: 0, rate: 1, reason: 'tail' });
+		}
 	}
 	const beat = 60 / tail.bpm;
 	const ratio = tail.bpm / head.bpm;
