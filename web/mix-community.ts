@@ -1,9 +1,9 @@
 import { type Contribution, digestPattern, MIX_DATASET, type MixHead, ORIGINAL_HEAD, validContribution, validHead } from '../packages/core/src/mix-learning';
 import type { MixVote, TrackProfile } from './automix';
 import { readPreference, remember } from './library';
-import { backend } from './music';
+import { sharedBackend } from './music';
 
-const endpoint = `${backend}/api/automix`;
+const endpoint = `${sharedBackend}/api/automix`;
 const cache = 'automix-community-v1';
 const choice = 'automix-contribute';
 const pending = 'heard:mix-outbox:';

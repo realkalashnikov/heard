@@ -1,5 +1,7 @@
 # Automix coletivo
 
+Na origem fixa `http://127.0.0.1:4191`, o cliente consulta a Vercel diretamente e envia para lá as contribuições autorizadas. O endpoint local do Vite requer infraestrutura própria e não indica o estado da nuvem.
+
 O player consulta `GET /api/automix` ao abrir e a cada hora. O Blob privado guarda versões por SHA-256 e um ponteiro `automix/v1/active.json`. A API entrega apenas o modelo. Uma versão íntegra em cache continua funcionando se a rede cair. `bundled` restaura o modelo embarcado. Uma importação manual tem prioridade até **Restaurar**; treinos nativos novos ficam vinculados à base que usaram.
 
 **O que entra.** Por padrão, nada é enviado. A contribuição começa com novas avaliações em pares de arquivos locais, inclusive vinculados. O lote não inclui faixas de streaming, a importação de uma playlist, o histórico ou a simples escuta do teste cego. Desligar descarta pendências, não os votos recebidos. A fila local comporta 64 envios. O servidor limita 64 novos eventos por dia por HMAC diário do IP, com validade de 25 horas e limpeza nas gravações seguintes. O UUID evita duplicar uma retransmissão. Nem IP, nem HMAC, nem UUID ou horário fazem parte do dataset.

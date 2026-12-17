@@ -33,8 +33,9 @@ export const backend =
 		? hosted
 		: "");
 
-// Keep media local. Both OAuth flows must share the callback's session store and SDK.
-export const identityBackend = typeof location !== 'undefined' && location.origin === localPlayer ? hostedPlayer : backend;
+// The fixed local player shares accounts and community weights with production, not media.
+export const sharedBackend = typeof location !== 'undefined' && location.origin === localPlayer ? hostedPlayer : backend;
+export const identityBackend = sharedBackend;
 export const legacyPlayer = import.meta.env.DEV && typeof location !== 'undefined' &&
 	/^http:\/\/127\.0\.0\.1:(5198|5329)$/.test(location.origin) ? localPlayer : null;
 

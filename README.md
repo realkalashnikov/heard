@@ -1,5 +1,7 @@
 # Heard
 
+**[Automix coletivo](docs/automix-coletivo.md)** · A porta fixa 4191 recebe o modelo publicado na Vercel. [Verificação no Edge](docs/automix-4191.webp) · [Treinos](https://github.com/realkalashnikov/heard/actions/workflows/automix.yml). Receber atualizações independe de contribuir com avaliações.
+
 **YouTube no player web:** transferências interrompidas continuam no primeiro byte faltante. Se a conexão falhar sem progresso, o servidor reduz o bloco. [Controle silencioso no Edge](docs/geme-intervalos.webp) · [Buscar Geme Baixo](https://realkalashnikov-heard.vercel.app/buscar?q=geme+baixo).
 
 Antes de oferecer o vídeo, o player tenta outro formato de áudio compatível da mesma faixa, preservando a posição. [Geme Baixo em pausa após troca para AAC](docs/geme-aac.webp) · [Abrir busca](https://realkalashnikov.github.io/heard/?tela=buscar&q=geme+baixo).
