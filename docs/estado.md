@@ -1,5 +1,7 @@
 # Estado da entrega · 17/12/2026
 
+**Estabilidade na 4191.** Recarga do Vite desativada por padrão (`HEARD_HMR=1` reativa no desenvolvimento). [Edge, Geme Baixo](player-estavel.webp): 87,01 → 128,75 s enquanto o código era editado, elemento mudo e grafo desconectado da saída. Nenhum evento de pausa ou erro observado; causa do aviso relatado pelo usuário não confirmada.
+
 **Barra compacta.** No Edge local, sessão isolada e pausada, Geme Baixo mudou para favorita no clique. [1280](controles-1280.webp) e [390](controles-390.webp). Medidas da barra entre 320 e 1280 px sem estouro externo. Love da conta agora aguarda persistência antes de chamar Last.fm; sincronização real e gestos físicos ainda pendentes.
 
 **Discord local.** GET HTML para localhost:4191/integracoes/discord respondeu 307 para 127.0.0.1:4191. [Edge isolado](discord-prioridade.webp) seguiu o alias e mostrou Conectar Discord. Testes do construtor confirmaram prioridade musical e seta; observação por outra conta ainda pendente.

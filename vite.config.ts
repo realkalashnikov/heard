@@ -13,7 +13,8 @@ import { automixHandler } from './server/automix/http.ts';
 import { localPlayer } from './packages/core/src/player-origin.ts';
 
 export default defineConfig({
-	server: { host: new URL(localPlayer).hostname, port: Number(new URL(localPlayer).port), strictPort: true },
+	// Edits must not tear down a listener's live audio deck. Refresh explicitly for new code.
+	server: { host: new URL(localPlayer).hostname, port: Number(new URL(localPlayer).port), strictPort: true, hmr: process.env.HEARD_HMR === '1' },
 	plugins: [{
 		name: 'heard-music',
 		configureServer(server) {
