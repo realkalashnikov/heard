@@ -165,6 +165,7 @@ export function useHeardAccount() {
 				const items = previous.library.favorites.filter(item => item.id !== entry.id);
 				return { session, library: { ...previous.library, favorites: add ? [entry, ...items] : items } };
 			});
+			return add ? 'love' : 'unlove';
 		} catch (error) { report(error, session); throw error; }
 		finally { writes.current.delete(key); }
 	}

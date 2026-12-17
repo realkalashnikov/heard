@@ -1,5 +1,7 @@
 # Heard
 
+**Barra de reprodução** · [Desktop](docs/controles-1280.webp) · [Celular](docs/controles-390.webp) · [Abrir o Heard](https://realkalashnikov.github.io/heard/). O coração salva a faixa; no desktop, alterne a ordem e a repetição ou abra o estúdio. No celular, deslize sobre o título para trocar de faixa ou para cima para expandir.
+
 [Discord local](http://localhost:4191/integracoes/discord) abre na origem fixa `127.0.0.1:4191`. A música prevalece sobre as abas e o perfil pode mostrar **Faixa A ⇢ Faixa B** durante a mistura. [Controles](docs/discord-prioridade.webp) · [Versão web](https://realkalashnikov-heard.vercel.app/integracoes/discord).
 
 **[Automix coletivo](docs/automix-coletivo.md)** · A porta fixa 4191 recebe o modelo publicado na Vercel. [Verificação no Edge](docs/automix-4191.webp) · [Treinos](https://github.com/realkalashnikov/heard/actions/workflows/automix.yml). Receber atualizações independe de contribuir com avaliações.

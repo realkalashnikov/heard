@@ -501,30 +501,28 @@ export function Studio() {
 		remember("search-history", next);
 	}
 
-	function save(entry: Entry) {
+	async function save(entry: Entry) {
+		let action: 'love' | 'unlove' = savedIds.has(entry.id) ? 'unlove' : 'love';
 		if (account.signedIn) {
-			void account.favorite(entry).catch(error => setNotice(error.message));
-			return;
+			const result = await account.favorite(entry).catch(error => setNotice(error.message));
+			if (!result) return;
+			action = result;
+		} else {
+			const list = action === 'unlove' ? saved.filter((x) => x.id !== entry.id) : [entry, ...saved];
+			remember('saved', list.map(x => x.source === 'local' ? { ...x, cover: undefined } : x));
+			setGuestSaved(list);
 		}
-		const list = savedIds.has(entry.id)
-			? saved.filter((x) => x.id !== entry.id)
-			: [entry, ...saved];
-		remember(
-			"saved",
-			list.map((x) => (x.source === "local" ? { ...x, cover: undefined } : x)),
-		);
-		setGuestSaved(list);
 		if (lastfm.account && entry.artist)
 			void fm(
 				{
-					action: savedIds.has(entry.id) ? "unlove" : "love",
+					action,
 					track: entry.title,
 					artist: entry.artist,
 				},
 				lastfm.account,
 			).catch(() =>
 				setNotice(
-					"Favorita salva neste dispositivo. Last.fm não confirmou a alteração.",
+					"Favoritas atualizadas no Heard. Last.fm não confirmou a alteração.",
 				),
 			);
 	}
@@ -963,6 +961,9 @@ export function Studio() {
 
 			{!isStage && player.current && currentTrack && (
 				<PlayerBar
+					saved={savedIds.has(currentTrack.id)} onSave={() => save(currentTrack)}
+					shuffle={player.shuffle} repeat={player.repeat} onToggleShuffle={player.toggleShuffle} onCycleRepeat={player.cycleRepeat}
+					onStudio={() => go('mix')} onAdd={() => actions.add(currentTrack)}
 					current={{ ...player.current, track: currentTrack }}
 					next={upcoming}
 					previousTrack={outgoing && localById.get(outgoing.id)}

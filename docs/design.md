@@ -1,5 +1,7 @@
 # Player, letras e perfil
 
+Na barra compacta o coração fica junto aos créditos; a régua sobe para a borda superior em até 700 px. Modos de fila e atalhos secundários cedem espaço em larguras menores. O menu da faixa abre acima da barra.
+
 Em **Tocando agora**, o quadrado e os controles compartilham largura no desktop. Com letra, cada coluna ocupa aproximadamente metade da área útil. A capa usa até 43,5% da altura e o título começa cerca de 27 px abaixo dela em 1536 × 999. No celular sem letras, a capa ocupa até 63% da largura e os controles 83%; o intervalo até o título diminui em telas baixas. A letra compacta recupera nitidez com foco ou ponteiro. Escape fecha primeiro o diálogo de créditos.
 
 O rosa do ícone Heard (`#ab214c`) identifica ações e seleções na interface sobre um fundo vivo translúcido derivado da capa atual em `.app-ambient` (paleta de 4 cores extraída por quadrantes em `64×64` + bitmap pré-suavizado `16×16` em canvas, sem filtros `blur()` pesados por quadro na GPU). Barra lateral, dock flutuante inferior e overlays fixos usam vidro fosco leve (`backdrop-filter: blur(14px–18px)`), enquanto cartões e listas roláveis usam superfícies translúcidas puras para manter 60–120 fps inclusive com `prefers-reduced-motion`.
