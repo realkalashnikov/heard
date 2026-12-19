@@ -1,6 +1,10 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
-export const APP_VERSION = "0.1.0-beta.3";
+export const APP_VERSION = "0.1.0-beta.4";
+
+type Check = { state: "current" } | { state: "unsupported"; message: string }
+	| { state: "available"; version: string; format: "apk" | "nsis" | "deb" | "appimage" };
+type Outcome = "applied" | "installer-opened" | "permission-required";
 
 export type UpdateStatus =
 	| { state: "idle" }
@@ -9,15 +13,33 @@ export type UpdateStatus =
 	| {
 			state: "available";
 			version: string;
-			notes?: string;
-			url?: string;
+			format?: Extract<Check, { state: "available" }>["format"];
+			permissionRequired?: boolean;
+			message?: string;
 			install?: () => Promise<void>;
 	  }
 	| { state: "downloading"; progress?: number }
-	| { state: "ready"; version: string }
+	| { state: "ready" | "installer-opened"; version: string }
 	| { state: "error"; message: string };
 
 let initialWebBuildSig: string | null = null;
+
+export async function installUpdate(offer: Extract<UpdateStatus, { state: "available" }>, set: (status: UpdateStatus) => void) {
+	if (offer.install) return offer.install();
+	const progress = new Channel<number>();
+	let active = true;
+	progress.onmessage = (value) => { if (active) set({state: "downloading", progress: value}); };
+	set({state: "downloading"});
+	try {
+		const outcome = await invoke<Outcome>("updater_install", {version: offer.version, progress});
+		if (outcome === "permission-required") set({...offer, permissionRequired: true, message: undefined});
+		else if (outcome === "installer-opened") set({state: "installer-opened", version: offer.version});
+		else if (outcome === "applied") set({state: "ready", version: offer.version});
+		else throw new Error("Resposta inválida do instalador.");
+	} catch (error) {
+		set({...offer, permissionRequired: false, message: typeof error === "string" ? error : "A instalação falhou. Tente novamente."});
+	} finally { active = false; }
+}
 
 async function fetchWebBuildSignature(): Promise<string | null> {
 	try {
@@ -41,8 +63,9 @@ export async function checkForUpdates(
 	if (isTauri()) {
 		let status: UpdateStatus;
 		try {
-			const release = await invoke<{version:string;url:string} | null>('check_release');
-			status = release ? {state:'available', ...release} : {state:'up-to-date',checkedAt:Date.now()};
+			const release = await invoke<Check>("updater_check");
+			status = release.state === "current" ? {state:"up-to-date", checkedAt:Date.now()}
+				: release.state === "unsupported" ? {state:"error", message:release.message} : release;
 		} catch (error) {
 			status = {state:'error', message:typeof error === 'string' ? error : 'Falha ao verificar novas versões.'};
 		}

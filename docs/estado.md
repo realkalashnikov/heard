@@ -1,5 +1,7 @@
 # Estado da entrega · 19/12/2026
 
+**Beta.4** · [Consulta inicial no portátil Windows x64](atualizacoes-windows-beta4.webp), com perfil temporário, sem acionar Verificar. Tauri verifica assinaturas e versão declarada em NSIS/AppImage/deb; no Android, autorização da fonte e confirmação do instalador são etapas distintas. A consulta e os estados de permissão, falha, instalador aberto e aplicação foram cobertos com fixture de IPC. Sem instalação de uma versão sucessora nem validação em Android físico. O APK usa código 1002. A versão incorpora a correção de intervalos nativos.
+
 **Áudio nativo após a beta.3** · [Trechos da saída dos testes](intervalos-nativos.webp). No Windows, `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --include-ignored --nocapture --test-threads=1` passou nos 14 testes. A fixture com servidor HTTP local reproduz uma resposta 206 encerrada após dois dos seis bytes: o próximo pedido começa no terceiro, sem duplicação. Intervalo deslocado, corpo excessivo, troca de ETag e três respostas vazias falham sem entregar áudio parcial.
 
 Com o CDN real, o FFmpeg decodificou em memória, sem saída sonora, Que Tal (190,000/190,019 s), Geme Baixo (243,692/243,704 s) e Resenha 011 (489,490/489,510 s), em Opus/AAC. As seis leituras completas também passaram antes da correção. Um teste anterior de salto em Que Tal recebeu 403 no byte 1.600.000 e passou ao repetir. A causa das pausas percebidas pelo ouvinte segue em aberto. Na Vercel os três pedidos de controle com origem Pages continuam em 503 `upstream-session-required`.

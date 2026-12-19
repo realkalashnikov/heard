@@ -9,13 +9,12 @@ import { type automixStats, exportVotesDataset, exportWeights, type HeardMix, im
 import { communityStatus, toggleContributions } from "./mix-community";
 import { ORIGINAL_HEAD } from "../packages/core/src/mix-learning";
 import { PageHeading } from "./browse";
-import { openExternalUrl } from "./external";
 import { Faders } from "./icons";
 import { readPreference, remember } from "./library";
 import type { SettingsTab } from "./routes";
 import type { Transition } from "./transition";
 import { exportProfileCode, importProfileCode, pullLocalProfile } from "./sync";
-import { APP_VERSION, checkForUpdates, type UpdateStatus } from "./updater";
+import { APP_VERSION, checkForUpdates, installUpdate, type UpdateStatus } from "./updater";
 import { rememberYouTubeFallback, useYouTubeFallback } from "./youtube-fallback";
 
 export type BackdropMaterial = "mica" | "acrylic" | "mica-alt" | "none";
@@ -69,7 +68,7 @@ export function useUpdatePreferences(onNotice: (message: string) => void) {
 			if (running.current) return;
 			running.current = true;
 			try {
-				const result = await checkForUpdates((next) => { if (active) setStatus(next); });
+				const result = await checkForUpdates(setStatus);
 				if (active && result.state === "available") onNotice(`Atualização disponível: ${result.version}`);
 			} finally {
 				running.current = false;
@@ -84,7 +83,12 @@ export function useUpdatePreferences(onNotice: (message: string) => void) {
 		};
 	}, [automatic, onNotice]);
 
-	return { status, version, automatic, setAutomatic(enabled: boolean) {
+	return { status, version, automatic, async install() {
+		if (running.current || status.state !== "available") return;
+		running.current = true;
+		try { await installUpdate(status, setStatus); }
+		finally { running.current = false; }
+	}, setAutomatic(enabled: boolean) {
 		setAutomatic(enabled);
 		remember("auto-update", enabled);
 	}, async check() {
@@ -306,7 +310,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
 	return <label className="setting"><span>{label}{hint && <small>{hint}</small>}</span><input type="checkbox" className="switch" checked={checked} onChange={(event) => onChange(event.target.checked)} /></label>;
 }
 
-function UpdatesSettings({ status, version, automatic, setAutomatic, check }: ReturnType<typeof useUpdatePreferences>) {
+function UpdatesSettings({ status, version, automatic, setAutomatic, check, install }: ReturnType<typeof useUpdatePreferences>) {
 	const busy = status.state === "checking" || status.state === "downloading";
 	return <section className="settings-card">
 		<div className="account-head">
@@ -314,16 +318,22 @@ function UpdatesSettings({ status, version, automatic, setAutomatic, check }: Re
 				<div className="account-title-row"><h2>Heard v{version}</h2><span className="status-pill">{isTauri() ? "App" : "Web"}</span></div>
 				<output className="account-sub">{status.state === "up-to-date" ? "Tudo atualizado."
 					: status.state === "available" ? `Versão ${status.version} disponível.`
-					: status.state === "ready" ? `Versão ${status.version} instalada.`
+					: status.state === "ready" ? `Versão ${status.version} instalada. Reinicie o Heard.`
+					: status.state === "installer-opened" ? `Instalador aberto. Confirme a atualização para ${status.version} no Android.`
+					: status.state === "downloading" ? "Recebendo e verificando o pacote…"
 					: status.state === "error" ? status.message : "Consulte novas versões do Heard."}</output>
 			</div>
 			<button type="button" className="pill" disabled={busy} onClick={() => void check()}>{status.state === "checking" ? "Verificando…" : "Verificar"}</button>
 		</div>
 		<Toggle label="Verificar automaticamente" checked={automatic} onChange={setAutomatic} />
-		{status.state === "available" && <div className="connection-actions">
-			{status.install ? <button type="button" className="pill accent" onClick={() => void status.install?.()}>Atualizar agora</button>
-				: status.url && <button type="button" className="pill accent" onClick={() => { if (status.url) void openExternalUrl(status.url); }}>Baixar {status.version}</button>}
-		</div>}
+		{status.state === "available" && <>
+			{status.message && <p role="alert" className="settings-note">{status.message}</p>}
+			{status.format && <p className="settings-note">{status.permissionRequired ? "Autorize o Heard a instalar apps nas configurações do Android. Volte aqui e toque em Continuar."
+				: status.format === "apk" ? "O Android pedirá sua confirmação para atualizar o Heard."
+				: status.format === "nsis" ? "O instalador do Windows fechará o Heard e interromperá a reprodução. Se estiver usando o portátil, isso instalará o aplicativo."
+				: "O pacote será verificado e instalado. Reinicie o Heard para usar a nova versão."}</p>}
+			<div className="connection-actions"><button type="button" className="pill accent" onClick={() => void install()}>{status.permissionRequired ? "Continuar" : status.format ? "Baixar e instalar" : "Atualizar agora"}</button></div>
+		</>}
 		{status.state === "downloading" && <p className="settings-note">Baixando atualização {status.progress === undefined ? "…" : `(${status.progress}%)`}</p>}
 	</section>;
 }

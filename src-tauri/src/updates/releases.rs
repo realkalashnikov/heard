@@ -12,7 +12,7 @@ pub(super) struct Asset {
     browser_download_url: String,
     state: String,
     pub size: u64,
-    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[cfg(target_os = "android")]
     pub digest: Option<String>,
 }
 
@@ -94,7 +94,7 @@ mod tests {
         let mut r = release("v1.0.0", false);
         let name = "Heard_1.0.0_amd64.deb";
         r.assets.push(Asset { name: name.into(), browser_download_url: r.url(name), size: 1, state: "uploaded".into(),
-            #[cfg(any(target_os = "android", target_os = "linux"))] digest: None });
+            #[cfg(target_os = "android")] digest: None });
         assert!(r.asset(name).is_ok());
         r.assets[0].state = "new".into();
         assert!(r.asset(name).is_err());

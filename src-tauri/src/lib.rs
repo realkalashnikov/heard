@@ -3,7 +3,7 @@ mod automix;
 mod apple_playback_check;
 mod discord;
 mod stream;
-mod release_check;
+mod updates;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod window_fx;
 
@@ -11,6 +11,7 @@ mod window_fx;
 pub fn run() {
     let builder = tauri::Builder::default()
         .manage(discord::state())
+        .manage(updates::Updates::default())
         .register_asynchronous_uri_scheme_protocol("heardstream", |_ctx, request, responder| {
             tauri::async_runtime::spawn(async move {
                 let response = stream::handle_stream_request(request).await;
@@ -30,6 +31,11 @@ pub fn run() {
     #[cfg(heard_apple_playback_check)]
     let builder = apple_playback_check::install(builder);
 
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(updates::android_plugin());
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
@@ -43,7 +49,8 @@ pub fn run() {
             window_fx::window_toggle_maximize,
             window_fx::window_close,
             window_fx::open_external_url,
-            release_check::check_release,
+            updates::updater_check,
+            updates::updater_install,
             automix::mix_plan,
             automix::mix_train
         ])
@@ -65,7 +72,8 @@ pub fn run() {
             discord::discord_presence,
             discord::discord_status,
             open_external_url,
-            release_check::check_release,
+            updates::updater_check,
+            updates::updater_install,
             automix::mix_plan,
             automix::mix_train
         ])
