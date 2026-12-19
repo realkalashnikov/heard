@@ -7,7 +7,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-linux:
@@ -48,11 +48,21 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build Windows NSIS installer
         run: bun run native build --bundles nsis
+      - name: Package portable Windows player
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $files = @('src-tauri/target/release/heard.exe')
+          $dll = 'src-tauri/target/release/discord_partner_sdk.dll'
+          if (Test-Path $dll) { $files += $dll }
+          Compress-Archive -LiteralPath $files -DestinationPath "src-tauri/target/release/bundle/nsis/Heard_${version}_x64-portable.zip"
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: heard-windows
-          path: src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.zip
 
   build-android:
     runs-on: ubuntu-24.04
@@ -66,6 +76,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Install Android NDK
         run: sdkmanager --install "ndk;28.2.13676358"
       - uses: dtolnay/rust-toolchain@stable
@@ -74,33 +86,43 @@ jobs:
       - name: Install JS dependencies
         run: bun install --frozen-lockfile
       - name: Build Android ARM64 APK
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          chmod +x src-tauri/gen/android/gradlew
           bunx tauri android build --apk --target aarch64
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "Heard_${GITHUB_REF_NAME#v}_android-arm64.apk"
-      - name: Upload Android APK
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk Heard-ci-only.apk
+      # A runner's ephemeral debug certificate is incompatible with published installations.
+      - name: Upload test APK (never publish to Releases)
         uses: actions/upload-artifact@v4
         with:
-          name: heard-android
-          path: Heard_*_android-arm64.apk
+          name: heard-android-ci-only
+          path: Heard-ci-only.apk
+          if-no-files-found: error
 
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-linux, build-windows, build-android]
+    needs: [build-linux, build-windows]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: heard-windows
+          path: dist-release
+      - uses: actions/download-artifact@v4
+        with:
+          name: heard-linux
           path: dist-release
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          FILES=$(find dist-release -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.apk' \))
+          mapfile -d '' FILES < <(find dist-release -type f \( -name '*.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*_x64-portable.zip' \) -print0)
+          test "${#FILES[@]}" -eq 4
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release upload "$TAG" $FILES --clobber --repo "${{ github.repository }}"
+            gh release upload "$TAG" "${FILES[@]}" --repo "${{ github.repository }}"
           else
-            gh release create "$TAG" $FILES --title "Heard $TAG" --generate-notes --prerelease --repo "${{ github.repository }}"
+            gh release create "$TAG" "${FILES[@]}" --title "Heard $TAG" --generate-notes --prerelease --repo "${{ github.repository }}"
           fi

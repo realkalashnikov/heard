@@ -1,5 +1,11 @@
 # Estado da entrega · 19/12/2026
 
+**[Consulta automática no Windows](atualizacoes-windows-beta3.webp)** · o `heard.exe` do ZIP beta.3 foi aberto com dados WebView2 temporários. Sem clicar em Verificar, Ajustes → Atualizações mostrou “Tudo atualizado” após a consulta inicial. Não havia versão mais nova para testar a instalação. Nenhuma faixa foi iniciada nesse teste.
+
+**[Pacotes beta.3](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.3)** · revisão `9871e78`. APK ARM64 e Windows x64 (NSIS e ZIP) compilados localmente. AppImage e deb x64 vieram do [job Linux](https://github.com/realkalashnikov/heard/actions/runs/50509202820). Os cinco downloads públicos e o arquivo de somas coincidiram byte a byte por SHA-256 com os originais. `apksigner` e `aapt` confirmaram a assinatura da beta.2, código 1001, ARM64 e API mínima 24 na beta.3. Sem teste em aparelho físico ou execução Linux. Build sem Discord Social SDK.
+
+O job Android daquele fluxo falhou ao solicitar o pacote obsoleto `tools`. A configuração seguinte seleciona a plataforma 36, marca o APK efêmero como exclusivo de CI e permite publicação automática apenas dos artefatos de desktop, sem sobrescrever arquivos. O APK distribuído requer a chave local compatível.
+
 **Beta.3.** A verificação nativa compara versões das publicações, inclui prévias no canal beta, confere o nome e URL do pacote e informa falhas. O download é pelo navegador e a confirmação pelo instalador do sistema. [Captura da preferência na web](atualizacoes-beta3.webp); não comprova atualização nativa. A beta.2 publicada tem código 1000 e certificado Android de depuração deste PC. A beta.3 usa código 1001. Não distribuir APK gerado com chave efêmera de CI como atualização da beta.2.
 
 **Entrega de áudio.** Na Vercel, Que Tal, Por Supuesto e Geme Baixo retornaram 503 exigindo sessão do YouTube; com o mesmo pedido local houve 206 e 65.536 bytes de áudio por faixa. Pages aponta para a Vercel. No aplicativo o protocolo `heardstream` resolve no dispositivo. Os testes HTTP não comprovam reprodução.
