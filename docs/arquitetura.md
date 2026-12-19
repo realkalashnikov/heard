@@ -1,5 +1,7 @@
 # Onde uma mudança entra
 
+`web/updater.ts` consulta `release_check::check_release` nos apps. A versão vem do pacote instalado. `src-tauri/src/updates/releases.rs` filtra rascunhos e canais e valida o link público do pacote exato. A confirmação de instalação continua com o usuário; não executar binários baixados diretamente.
+
 Na saída `tail`, `transitionOptions` exige decaimento medido e picos baixos. Player, prévia e teste cego preparam B com ganho unitário antes de `play()`; `scheduleTransition` reduz apenas A. Uma entrada já audível não pode ser reiniciada por atraso de relógio.
 
 `web/mix-memory.tsx` guarda até 48 passagens recentes e 64 favoritas por perfil local. `mix-taste.ts` ajusta a classificação pela duração, troca de graves e hash do par ordenado, sem criar candidatos. Sem nota ou favorito a passagem é neutra. O identificador da passagem substitui o voto em edições locais. A troca de perfil invalida planos pendentes e resultados de treino em andamento.

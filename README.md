@@ -1,5 +1,7 @@
 # Heard
 
+**[Heard beta.3 · Downloads](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.3)** · [Ajustes → Atualizações](docs/atualizacoes-beta3.webp). A partir desta beta, Android ARM64 e Windows x64 consultam as publicações ao abrir e a cada 30 minutos. Se houver atualização, escolha baixar e abra o pacote no instalador do sistema. No Android, mantenha a instalação anterior para preservar os dados. Use o APK oficial de mesma assinatura.
+
 **[Transition Studio](https://realkalashnikov-heard.vercel.app/studio)** · [Desktop](docs/studio-report.webp) · [Celular](docs/studio-report-mobile.webp). Escolha **Sugerir próxima faixa** para comparar até cinco gravações. **Modelo e treino** mostra a versão ativa, as métricas de validação, seus votos e o histórico público de treinos. Usar uma sugestão altera o deck B da prévia, sem reorganizar a fila.
 
 **[Automix na fila](docs/automix-saida.webp)** · Se a primeira música já está acabando suavemente e a próxima começa forte, o Heard reduz só a saída para preservar o início da próxima. [Abrir o Transition Studio](https://realkalashnikov-heard.vercel.app/studio).

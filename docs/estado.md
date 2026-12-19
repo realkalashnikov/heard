@@ -1,5 +1,9 @@
 # Estado da entrega · 19/12/2026
 
+**Beta.3.** A verificação nativa compara versões das publicações, inclui prévias no canal beta, confere o nome e URL do pacote e informa falhas. O download é pelo navegador e a confirmação pelo instalador do sistema. [Captura da preferência na web](atualizacoes-beta3.webp); não comprova atualização nativa. A beta.2 publicada tem código 1000 e certificado Android de depuração deste PC. A beta.3 usa código 1001. Não distribuir APK gerado com chave efêmera de CI como atualização da beta.2.
+
+**Entrega de áudio.** Na Vercel, Que Tal, Por Supuesto e Geme Baixo retornaram 503 exigindo sessão do YouTube; com o mesmo pedido local houve 206 e 65.536 bytes de áudio por faixa. Pages aponta para a Vercel. No aplicativo o protocolo `heardstream` resolve no dispositivo. Os testes HTTP não comprovam reprodução.
+
 **Transition Studio.** [Edge local](studio-report.webp), sessão isolada: cinco análises, três sugestões exibidas. Escolher Que Tal mudou a recomendação de 0,60 s para 1,04 s; [390 px](studio-report-mobile.webp) sem overflow do documento. O painel mostra os metadados do modelo ativo e liga às execuções do treino. Sem reprodução audível ou envio de votos.
 
 **[Saída suave](automix-saida.webp).** Edge local, áudio real em fila isolada, elementos mudos e destino desconectado. Por Supuesto → Doçura passou de zero para 0,60 s planejados; em 30 amostras de 20 ms ambos avançaram, B desde 0,000094 s, A pausou a 184,777 s. A avaliação apareceu. Doçura → Geme Baixo passou de zero para 1,40 s no planejador. Não houve avaliação auditiva. O esquema coletivo atual não representa a entrada em ganho integral, então essa receita não é enviada.

@@ -160,6 +160,7 @@ export function Studio() {
 	const [muted, setMuted] = useState(false);
 	const [notice, setNotice] = useState("");
 	const updates = useUpdatePreferences(setNotice);
+	const [postponed, postpone] = useState('');
 	const [dismissedError, setDismissedError] = useState("");
 	const fileInput = useRef<HTMLInputElement>(null);
 	const search = useRef<HTMLInputElement>(null);
@@ -1020,6 +1021,12 @@ export function Studio() {
 				/>
 			)}
 
+			{updates.status.state === 'available' && updates.status.url && updates.status.version !== postponed && page !== 'settings' && !toastText && !player.state.needsGesture && !player.mix && !lastMix &&
+				<section className="mix-feedback" aria-label="Atualização disponível">
+					<div><small>Atualização disponível</small><strong>Heard {updates.status.version}</strong></div>
+					<button type="button" className="chip" onClick={() => navigate({page:'settings',tab:'updates'})}>Ver atualização</button>
+					<button type="button" className="icon" aria-label="Agora não" onClick={() => postpone(updates.status.state === 'available' ? updates.status.version : '')}><X/></button>
+				</section>}
 			{memory.options.prompt && lastMix && receipt && receipt.key === player.current?.key && !player.mix && !toastText && !player.state.needsGesture &&
 				<MixFeedback key={receipt.id} receipt={receipt} onRate={rateMix}/>}
 			{player.state.needsGesture && !activeError ? (

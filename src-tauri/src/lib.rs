@@ -3,6 +3,7 @@ mod automix;
 mod apple_playback_check;
 mod discord;
 mod stream;
+mod release_check;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod window_fx;
 
@@ -42,6 +43,7 @@ pub fn run() {
             window_fx::window_toggle_maximize,
             window_fx::window_close,
             window_fx::open_external_url,
+            release_check::check_release,
             automix::mix_plan,
             automix::mix_train
         ])
@@ -63,6 +65,7 @@ pub fn run() {
             discord::discord_presence,
             discord::discord_status,
             open_external_url,
+            release_check::check_release,
             automix::mix_plan,
             automix::mix_train
         ])

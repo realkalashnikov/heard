@@ -1,6 +1,6 @@
 [package]
 name = "heard"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -17,6 +17,7 @@ flate2 = "1"
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+semver = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
