@@ -1,5 +1,7 @@
 # Onde uma mudança entra
 
+O protocolo `heardstream` em `src-tauri/src/stream.rs` usa `read_interval` para GET com intervalo e tamanho conhecido. Mantém até 1,5 MiB, compara `Content-Range` e ETag, tenta recuperar até duas falhas em 18 s e só então responde à WebView. Uma renovação por 403 exige o mesmo itag, MIME e comprimento. GET sem intervalo e formatos sem tamanho conhecido seguem o caminho de leitura direta.
+
 `web/updater.ts` consulta `release_check::check_release` nos apps. A versão vem do pacote instalado. `src-tauri/src/updates/releases.rs` filtra rascunhos e canais e valida o link público do pacote exato. A confirmação de instalação continua com o usuário; não executar binários baixados diretamente.
 
 Na saída `tail`, `transitionOptions` exige decaimento medido e picos baixos. Player, prévia e teste cego preparam B com ganho unitário antes de `play()`; `scheduleTransition` reduz apenas A. Uma entrada já audível não pode ser reiniciada por atraso de relógio.

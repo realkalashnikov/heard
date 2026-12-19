@@ -14,6 +14,7 @@ const IOS_UA: &str = "com.google.ios.youtube/20.11.6 (iPhone10,4; U; CPU iOS 16_
 
 #[derive(Clone)]
 struct ResolvedStream {
+	itag: u64,
 	url: String,
 	mime: String,
 	content_length: Option<u64>,
@@ -84,13 +85,13 @@ fn parse_range(header: Option<&str>, total: Option<u64>) -> Option<(u64, u64)> {
 	} else {
 		raw_start.parse().ok()?
 	};
-	let requested_end: Option<u64> = if raw_end.is_empty() {
+	let requested_end: Option<u64> = if raw_start.is_empty() || raw_end.is_empty() {
 		None
 	} else {
 		Some(raw_end.parse().ok()?)
 	};
 	if let Some(total) = total {
-		if total > 0 && start >= total {
+		if start >= total {
 			return None;
 		}
 	}
@@ -338,6 +339,7 @@ async fn resolve_stream(
 		};
 
 		let resolved = ResolvedStream {
+			itag: picked.itag,
 			url: picked.url,
 			mime: picked.mime,
 			content_length: picked.content_length,
@@ -421,6 +423,70 @@ fn stream_failure(status: StatusCode, reason: &'static str) -> Response<Vec<u8>>
 	response
 }
 
+// WebView receives the entire response at once. Never expose a partial body
+// with the headers of the original range, even if the CDN closed cleanly.
+async fn read_interval(
+	stream: &ResolvedStream,
+	start: u64,
+	end: u64,
+	total: u64,
+) -> Result<Vec<u8>, (StatusCode, &'static str)> {
+	let failure = |reason| (StatusCode::BAD_GATEWAY, reason);
+	if end < start || end >= total || end - start >= MAX_CHUNK {
+		return Err(failure("media-invalid-range"));
+	}
+	let size = (end - start + 1) as usize;
+	let mut data = Vec::with_capacity(size);
+	let mut limit = size;
+	let mut failures = 0;
+	let mut validator = None;
+	let deadline = Instant::now() + Duration::from_secs(18);
+	while data.len() < size {
+		let before = data.len();
+		let next = size.min(before + limit);
+		let first = start + before as u64;
+		let last = start + (next - 1) as u64;
+		let remaining = deadline.checked_duration_since(Instant::now()).ok_or(failure("media-network-error"))?;
+		let result = client().get(&stream.url).timeout(remaining)
+			.header(USER_AGENT, stream.user_agent).header(RANGE, format!("bytes={first}-{last}"))
+			.send().await;
+		let mut reason = "media-network-error";
+		if let Ok(mut response) = result {
+			let status = response.status();
+			if status.is_client_error() {
+				return Err((status, "media-http-error"));
+			}
+			let expected = format!("bytes {first}-{last}/{total}");
+			if status == StatusCode::PARTIAL_CONTENT && response.headers().get("content-range").is_some_and(|v| v == expected.as_str()) {
+				let etag = response.headers().get("etag").cloned();
+				if before != 0 && validator != etag {
+					return Err(failure("media-version-changed"));
+				}
+				validator = etag;
+				reason = "media-read-error";
+				loop {
+					match response.chunk().await {
+						Ok(Some(chunk)) if chunk.len() <= next - data.len() => data.extend_from_slice(&chunk),
+						Ok(Some(_)) => return Err(failure("media-invalid-range")),
+						Ok(None) if data.len() == next => break,
+						_ => {
+							if data.len() == next { data.truncate(before); }
+							break;
+						}
+					}
+				}
+				if data.len() == next { continue; }
+			} else if !status.is_server_error() {
+				return Err(failure("media-invalid-range"));
+			}
+		}
+		failures += 1;
+		if failures > 2 { return Err(failure(reason)); }
+		if data.len() == before { limit = limit.div_ceil(2).max(65536); }
+	}
+	Ok(data)
+}
+
 async fn serve_stream(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 	if request.method() == Method::OPTIONS {
 		return cors_response(StatusCode::NO_CONTENT, Vec::new());
@@ -441,7 +507,7 @@ async fn serve_stream(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 		.and_then(|v| v.to_str().ok())
 		.map(str::to_owned);
 
-	let mut resolved = match resolve_stream(video_id, codec, false).await {
+	let resolved = match resolve_stream(video_id, codec, false).await {
 		Ok(item) => item,
 		Err(reason) => return stream_failure(StatusCode::SERVICE_UNAVAILABLE, reason),
 	};
@@ -467,35 +533,45 @@ async fn serve_stream(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 		None
 	};
 
-	let upstream_range = computed_range.map(|(s, e)| format!("bytes={s}-{e}"));
-
-	let mut upstream = None;
-	for attempt in 0..2 {
-		let mut req = client()
-			.get(&resolved.url)
-			.header(USER_AGENT, resolved.user_agent);
-		if let Some(ref range_val) = upstream_range {
-			req = req.header(RANGE, range_val);
+	if range_header.is_some() && computed_range.is_none() {
+		let mut response = stream_failure(StatusCode::RANGE_NOT_SATISFIABLE, "media-invalid-range");
+		if let Some(total) = resolved.content_length {
+			response.headers_mut().insert("Content-Range", format!("bytes */{total}").parse().unwrap());
 		}
-		match req.send().await {
-			Ok(resp) if resp.status() == reqwest::StatusCode::FORBIDDEN && attempt == 0 => {
-				if let Ok(fresh) = resolve_stream(video_id, codec, true).await {
-					resolved = fresh;
-					continue;
-				}
-				return stream_failure(StatusCode::BAD_GATEWAY, "media-forbidden");
-			}
-			Ok(resp) => {
-				upstream = Some(resp);
-				break;
-			}
-			Err(_) => {
-				return stream_failure(StatusCode::BAD_GATEWAY, "media-network-error");
-			}
-		}
+		return response;
 	}
+	let response = fetch_media(&resolved, computed_range).await;
+	if response.status() != StatusCode::FORBIDDEN { return response; }
+	let Ok(fresh) = resolve_stream(video_id, codec, true).await else {
+		return stream_failure(StatusCode::BAD_GATEWAY, "media-forbidden");
+	};
+	if fresh.itag != resolved.itag || fresh.content_length != resolved.content_length || fresh.mime != resolved.mime {
+		return stream_failure(StatusCode::BAD_GATEWAY, "media-version-changed");
+	}
+	fetch_media(&fresh, computed_range).await
+}
 
-	let Some(resp) = upstream else {
+async fn fetch_media(resolved: &ResolvedStream, computed_range: Option<(u64, u64)>) -> Response<Vec<u8>> {
+	if let (Some((start, end)), Some(total)) = (computed_range, resolved.content_length) {
+		let bytes = match read_interval(resolved, start, end, total).await {
+			Ok(bytes) => bytes,
+			Err((status, reason)) => return stream_failure(status, reason),
+		};
+		let mut response = cors_response(StatusCode::PARTIAL_CONTENT, bytes);
+		let Ok(mime) = HeaderValue::from_str(&resolved.mime) else {
+			return stream_failure(StatusCode::BAD_GATEWAY, "media-invalid-type");
+		};
+		let headers = response.headers_mut();
+		headers.insert("Content-Type", mime);
+		headers.insert("Content-Range", format!("bytes {start}-{end}/{total}").parse().unwrap());
+		headers.insert("Content-Length", HeaderValue::from(end - start + 1));
+		return response;
+	}
+	let mut req = client().get(&resolved.url).header(USER_AGENT, resolved.user_agent);
+	if let Some((start, end)) = computed_range {
+		req = req.header(RANGE, format!("bytes={start}-{end}"));
+	}
+	let Ok(resp) = req.send().await else {
 		return stream_failure(StatusCode::BAD_GATEWAY, "media-network-error");
 	};
 
@@ -545,10 +621,6 @@ async fn serve_stream(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 
 	if let Some(cr) = content_range {
 		builder = builder.header("Content-Range", cr);
-	} else if let (Some((start, end)), Some(total)) = (computed_range, resolved.content_length) {
-		if total > 0 {
-			builder = builder.header("Content-Range", format!("bytes {start}-{end}/{total}"));
-		}
 	}
 
 	builder
@@ -559,6 +631,51 @@ async fn serve_stream(request: Request<Vec<u8>>) -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	fn interval_fixture(parts: Vec<(&'static str, &'static str, &'static str, &'static str)>) -> Response<Vec<u8>> {
+		use std::io::{BufRead, BufReader, Write};
+		use std::net::TcpListener;
+		let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+		let stream = ResolvedStream {
+			url: format!("http://{}/audio", listener.local_addr().unwrap()),
+			itag: 251, mime: "audio/webm".into(), content_length: Some(20),
+			user_agent: "Heard-test", expires_at: Instant::now(),
+		};
+		let server = std::thread::spawn(move || {
+			for (expected, range, etag, body) in parts {
+				let (mut socket, _) = listener.accept().unwrap();
+				let lines = BufReader::new(&socket).lines().map(Result::unwrap).take_while(|line| !line.is_empty());
+				assert!(lines.map(|s| s.to_ascii_lowercase()).any(|h| h == format!("range: bytes={expected}")));
+				write!(socket, "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Range: bytes {range}/20\r\nETag: \"{etag}\"\r\n\r\n{body}").unwrap();
+			}
+		});
+		let result = tauri::async_runtime::block_on(fetch_media(&stream, Some((5, 10))));
+		server.join().unwrap();
+		result
+	}
+
+	#[test]
+	fn resumes_clean_early_eof_at_the_first_missing_byte() {
+		let response = interval_fixture(vec![("5-10", "5-10", "a", "ab"), ("7-10", "7-10", "a", "cdef")]);
+		assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+		assert_eq!(response.headers()["content-range"], "bytes 5-10/20");
+		assert_eq!(response.headers()["content-length"], "6");
+		assert_eq!(response.body(), b"abcdef");
+	}
+
+	#[test]
+	fn rejects_misaligned_oversized_and_changed_audio() {
+		for parts in [
+			vec![("5-10", "4-9", "a", "abcdef")],
+			vec![("5-10", "5-10", "a", "abcdefg")],
+			vec![("5-10", "5-10", "a", "ab"), ("7-10", "7-10", "b", "cdef")],
+			vec![("5-10", "5-10", "a", ""); 3],
+		] {
+			let response = interval_fixture(parts);
+			assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+			assert!(response.body().is_empty());
+		}
+	}
 
 	#[test]
 	fn resolution_and_media_failures_are_distinguishable_even_when_both_are_503() {
@@ -576,6 +693,8 @@ mod tests {
 
 	#[test]
 	fn range_caps_to_max_chunk() {
+		assert_eq!(parse_range(Some("bytes=-512"), Some(5000)), Some((4488, 4999)));
+		assert_eq!(parse_range(Some("bytes=0-"), Some(0)), None);
 		assert_eq!(parse_range(Some("bytes=0-"), Some(5_000_000)), Some((0, MAX_CHUNK - 1)));
 		assert_eq!(parse_range(Some("bytes=100-500"), Some(5_000_000)), Some((100, 500)));
 		assert_eq!(parse_range(Some("bytes=4999999-"), Some(5_000_000)), Some((4_999_999, 4_999_999)));
@@ -587,6 +706,50 @@ mod tests {
 		assert!(is_valid_video_id("XuXZls5IPns"));
 		assert!(!is_valid_video_id("short"));
 		assert!(!is_valid_video_id("../etc/pass"));
+	}
+
+	#[test]
+	#[ignore = "requer catálogo, CDN e FFmpeg; decodifica em memória, sem dispositivo de áudio"]
+	fn complete_native_tracks() {
+		use std::io::Write;
+		use std::process::{Command, Stdio};
+		tauri::async_runtime::block_on(async {
+			let mut failures = Vec::new();
+			for (id, seconds) in [("c-sSVY8axz8", 190.02), ("IoW1YoD1Jio", 243.69), ("0y4vSeEhEUI", 489.49)] {
+				'codec: for codec in ["opus", "aac"] {
+					let uri = format!("heardstream://localhost/{id}?codec={codec}");
+					let mut data = Vec::new();
+					let mut total = None;
+					let mut count = 0;
+					while Some(data.len()) != total {
+						let start = data.len();
+						let req = Request::get(&uri).header("Range", format!("bytes={start}-")).body(Vec::new()).unwrap();
+						let res = handle_stream_request(req).await;
+						if res.status() != StatusCode::PARTIAL_CONTENT || res.body().is_empty() {
+							failures.push(format!("{id} {codec} @{start}: {} {:?}", res.status(), res.headers().get("x-heard-stream-error")));
+							continue 'codec;
+						}
+						let range = res.headers()["content-range"].to_str().unwrap();
+						let size = *total.get_or_insert_with(|| range.split_once('/').unwrap().1.parse::<usize>().unwrap());
+						assert!(size <= 32 * 1024 * 1024 && start + res.body().len() <= size);
+						assert_eq!(range, format!("bytes {start}-{}/{size}", start + res.body().len() - 1));
+						data.extend_from_slice(res.body());
+						count += 1;
+						assert!(count <= 64);
+					}
+					let mut ffmpeg = Command::new("ffmpeg").args(["-v", "error", "-xerror", "-i", "pipe:0", "-map", "0:a:0", "-progress", "pipe:1", "-f", "null", "-"])
+						.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+					ffmpeg.stdin.take().unwrap().write_all(&data).unwrap();
+					let output = ffmpeg.wait_with_output().unwrap();
+					assert!(output.status.success());
+					let duration = String::from_utf8(output.stdout).unwrap().lines().rev()
+						.find_map(|line| line.strip_prefix("out_time_us=")?.parse::<f64>().ok()).unwrap() / 1e6;
+					println!("{id} {codec}: {count} ranges, {} bytes, {duration:.3}s", data.len());
+					assert!((duration - seconds).abs() < 0.25);
+				}
+			}
+			assert!(failures.is_empty(), "{failures:?}");
+		});
 	}
 
 	#[test]

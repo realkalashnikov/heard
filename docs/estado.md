@@ -1,5 +1,9 @@
 # Estado da entrega · 19/12/2026
 
+**Áudio nativo após a beta.3** · [Trechos da saída dos testes](intervalos-nativos.webp). No Windows, `cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --include-ignored --nocapture --test-threads=1` passou nos 14 testes. A fixture com servidor HTTP local reproduz uma resposta 206 encerrada após dois dos seis bytes: o próximo pedido começa no terceiro, sem duplicação. Intervalo deslocado, corpo excessivo, troca de ETag e três respostas vazias falham sem entregar áudio parcial.
+
+Com o CDN real, o FFmpeg decodificou em memória, sem saída sonora, Que Tal (190,000/190,019 s), Geme Baixo (243,692/243,704 s) e Resenha 011 (489,490/489,510 s), em Opus/AAC. As seis leituras completas também passaram antes da correção. Um teste anterior de salto em Que Tal recebeu 403 no byte 1.600.000 e passou ao repetir. A causa das pausas percebidas pelo ouvinte segue em aberto. Na Vercel os três pedidos de controle com origem Pages continuam em 503 `upstream-session-required`.
+
 **[Consulta automática no Windows](atualizacoes-windows-beta3.webp)** · o `heard.exe` do ZIP beta.3 foi aberto com dados WebView2 temporários. Sem clicar em Verificar, Ajustes → Atualizações mostrou “Tudo atualizado” após a consulta inicial. Não havia versão mais nova para testar a instalação. Nenhuma faixa foi iniciada nesse teste.
 
 **[Pacotes beta.3](https://github.com/realkalashnikov/heard/releases/tag/v0.1.0-beta.3)** · revisão `9871e78`. APK ARM64 e Windows x64 (NSIS e ZIP) compilados localmente. AppImage e deb x64 vieram do [job Linux](https://github.com/realkalashnikov/heard/actions/runs/50509202820). Os cinco downloads públicos e o arquivo de somas coincidiram byte a byte por SHA-256 com os originais. `apksigner` e `aapt` confirmaram a assinatura da beta.2, código 1001, ARM64 e API mínima 24 na beta.3. Sem teste em aparelho físico ou execução Linux. Build sem Discord Social SDK.
