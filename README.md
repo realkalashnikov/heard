@@ -1,5 +1,7 @@
 # Heard
 
+**[Transition Studio](https://realkalashnikov-heard.vercel.app/studio)** · [Desktop](docs/studio-report.webp) · [Celular](docs/studio-report-mobile.webp). Escolha **Sugerir próxima faixa** para comparar até cinco gravações. **Modelo e treino** mostra a versão ativa, as métricas de validação, seus votos e o histórico público de treinos. Usar uma sugestão altera o deck B da prévia, sem reorganizar a fila.
+
 **[Automix na fila](docs/automix-saida.webp)** · Se a primeira música já está acabando suavemente e a próxima começa forte, o Heard reduz só a saída para preservar o início da próxima. [Abrir o Transition Studio](https://realkalashnikov-heard.vercel.app/studio).
 
 **[Minhas transições](docs/mix-memory.webp)** · Em [Ajustes → Reprodução](https://realkalashnikov-heard.vercel.app/ajustes), salve uma passagem, edite a nota ou indique o que melhorar. O coração da transição é independente do coração da música. Histórico e personalização ficam neste dispositivo, separados por perfil.

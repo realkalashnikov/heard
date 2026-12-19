@@ -1,5 +1,7 @@
 # Player, letras e perfil
 
+O Studio mantém a recomendação visível antes dos decks, inclusive depois de aplicada. Exibe a última passagem registrada da fila separadamente da prévia e oculta sugestões durante o teste cego.
+
 Barra compacta de 64 px no desktop e 60 px no celular; atalhos secundários no menu da faixa. O fundo musical transforma a camada de gradientes a 8 amostras/s conforme RMS e, quando disponível em cache, BPM e tonalidade estimados. Sem análise extra nem novo caminho de áudio. Em pausa, aba oculta ou redução de movimento, o fundo fica estático. Automático também evita movimento com economia de dados, até quatro núcleos lógicos ou memória reportada de até 4 GB.
 
 Na barra compacta o coração fica junto aos créditos; a régua sobe para a borda superior em até 700 px. Modos de fila e atalhos secundários cedem espaço em larguras menores. O menu da faixa abre acima da barra.

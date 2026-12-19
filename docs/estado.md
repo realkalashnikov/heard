@@ -1,4 +1,6 @@
-# Estado da entrega · 17/12/2026
+# Estado da entrega · 19/12/2026
+
+**Transition Studio.** [Edge local](studio-report.webp), sessão isolada: cinco análises, três sugestões exibidas. Escolher Que Tal mudou a recomendação de 0,60 s para 1,04 s; [390 px](studio-report-mobile.webp) sem overflow do documento. O painel mostra os metadados do modelo ativo e liga às execuções do treino. Sem reprodução audível ou envio de votos.
 
 **[Saída suave](automix-saida.webp).** Edge local, áudio real em fila isolada, elementos mudos e destino desconectado. Por Supuesto → Doçura passou de zero para 0,60 s planejados; em 30 amostras de 20 ms ambos avançaram, B desde 0,000094 s, A pausou a 184,777 s. A avaliação apareceu. Doçura → Geme Baixo passou de zero para 1,40 s no planejador. Não houve avaliação auditiva. O esquema coletivo atual não representa a entrada em ganho integral, então essa receita não é enviada.
 

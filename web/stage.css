@@ -1834,10 +1834,22 @@ button.lyric-line:is(:hover, :focus-visible):not(.sung) {
 /* Transition Studio */
 .mix-studio {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 20px;
 	max-width: 1120px;
 }
 
+.studio-advice.settings-card { display: grid; gap: 12px; margin: 0; overflow-wrap: anywhere; }
+.studio-advice h2 { display: flex; gap: 8px; align-items: center; }
+.studio-advice h2 svg { color: var(--accent); }
+.studio-advice p { margin: 0; line-height: 1.5; }
+.studio-advice .mix-stage-head p { margin-top: 6px; }
+.model-report { border-top: 1px solid var(--line); padding-top: 12px; font-size: .92rem; }
+.model-report summary { font-weight: 650; cursor: pointer; }
+.model-report > :not(summary) { margin-block: 10px; }
+.studio-match { display: flex; justify-content: space-between; flex-wrap: wrap; padding: 12px; gap: 8px; text-align: left; border-radius: 12px; background: var(--tint); }
+.studio-match span { font-size: .85rem; }
+.studio-match:hover { color: var(--accent); }
 .mix-decks {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -142,6 +142,7 @@ export type TransportEvent = {
 type Handoff = { event: TransportEvent; visual?: ActiveMix };
 export type RepeatMode = "off" | "all" | "one";
 export type DeckProps = {
+	onHandoff: (message: string) => void;
 	owner?: string;
 	taste: Taste[];
 	itemKey: string;
@@ -164,6 +165,7 @@ export type DeckProps = {
 };
 
 export function AudioDeck({
+	onHandoff,
 	owner,
 	taste,
 	itemKey,
@@ -197,8 +199,8 @@ export function AudioDeck({
 		owner?: string;
 	} | null>(null);
 	const stepSource = useRef<{ from: QueueItem; deck: PreparedDeck; targetKey: string } | null>(null);
-	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd, onStepMix, taste, owner });
-	plan.current = { next, transition, onAdvance, onMix, onMixEnd, onStepMix, taste, owner };
+	const plan = useRef({ next, transition, onAdvance, onMix, onMixEnd, onStepMix, taste, owner, onHandoff });
+	plan.current = { next, transition, onAdvance, onMix, onMixEnd, onStepMix, taste, owner, onHandoff };
 	const latest = useRef({
 		onEvent,
 		onStreamFailure,
@@ -310,6 +312,7 @@ export function AudioDeck({
 		let plannedKey = "";
 		let plannedTaste = plan.current.taste;
 		let mixPlan: HeardMix | null = null;
+		let planStatus = 'Análise não iniciada';
 		let mixTimer = 0;
 		let preanalyzedSelf = false;
 		let waitTimer = 0;
@@ -682,6 +685,11 @@ export function AudioDeck({
 					incomingDeck.setGain(1);
 					incomingDeck.rampRate(1, 1, 0);
 				}
+				if (!visual && mode === 'automix' && mixOwner === plan.current.owner) {
+					const reason = deck.atmos || incomingDeck.atmos ? 'Saída espacial direta' : !mix ? planStatus :
+						mix.seconds ? 'Entrada fora da janela ou sem buffer suficiente' : mix.reason === 'silence' ? 'Somente corte de silêncio' : 'Sem combinação segura';
+					plan.current.onHandoff(`${track.title} ⇢ ${next.track.title} · Sem sobreposição · ${reason}`);
+				}
 				plan.current.onAdvance(incomingKey, {
 					event: {
 						status: "playing",
@@ -887,12 +895,15 @@ export function AudioDeck({
 					plannedKey = next.key;
 					const preferences = plan.current.taste;
 					plannedTaste = preferences;
+					planStatus = 'Análise ainda em andamento no fim da faixa';
 					mixPlan = null;
 					void planMix(track, next.track, plan.current.taste)
 						.then((planned) => {
-							if (active && plannedKey === next.key && plannedTaste === preferences) mixPlan = planned;
+							if (!active || plannedKey !== next.key || plannedTaste !== preferences) return;
+							mixPlan = planned;
+							planStatus = planned ? 'Próxima faixa indisponível no ponto de entrada' : 'Áudio integral indisponível para análise';
 						})
-						.catch(() => {});
+						.catch(() => { if (plannedKey === next.key && plannedTaste === preferences) planStatus = 'Falha ao analisar o par'; });
 				}
 				const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 				const preload = remaining <= 35 || (transition !== 'gapless' && !saveData &&

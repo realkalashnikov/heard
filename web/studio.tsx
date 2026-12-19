@@ -172,6 +172,7 @@ export function Studio() {
 	const bindingBusy = useRef(false);
 	const owner = account.signedIn ? account.id : 'guest';
 	const memory = useMixMemory(owner);
+	const [lastHandoff, setLastHandoff] = useState<{owner?:string; message:string}>();
 	const [receipt, setReceipt] = useState<MixReceipt | null>(null);
 	const lastMix = receipt?.owner === owner ? receipt?.mix ?? null : null;
 	const [mixInfo, setMixInfo] = useState(() => automixStats());
@@ -819,6 +820,11 @@ export function Studio() {
 
 					{page === "mix" && (
 						<TransitionStudio
+							key={owner}
+							taste={memory.taste} stats={mixInfo} learning={memory.options.learn}
+							lastHandoff={lastHandoff?.owner === owner ? lastHandoff?.message : undefined}
+							mode={player.official ? 'video' : transition}
+							onEnable={() => { setTransition('automix'); remember('transition', 'automix'); }}
 							candidates={mixCandidates}
 							defaultA={track}
 							defaultB={player.next?.track}
@@ -953,6 +959,7 @@ export function Studio() {
 					onSave={player.saveOfficialPosition} onClose={player.closeOfficial} />
 			) : player.current && track && (
 				<AudioDeck
+					onHandoff={message => setLastHandoff({owner, message})}
 					owner={owner}
 					taste={memory.taste}
 					key={player.deckAttempt}
@@ -961,6 +968,7 @@ export function Studio() {
 						if (!owner) return;
 						const row = { mix, from, to, key, owner, id: crypto.randomUUID(), time: Date.now() };
 						memory.add(row);
+						setLastHandoff({owner, message:`${from} ⇢ ${to} · ${mix.seconds.toFixed(2)} s de sobreposição concluída`});
 						setReceipt(row);
 					}}
 					onMixEnd={player.endMix}

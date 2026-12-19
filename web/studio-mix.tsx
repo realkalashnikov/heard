@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clock, type Entry } from "../packages/core/src/catalog";
 import {
-	activeModel, analyzeEntry, automixStats, buildCandidateInputs, candidateGain,
+	activeModel, analyzeEntry, type automixStats, buildCandidateInputs, candidateGain, nativeMix,
 	exportVotesDataset, forwardProbs, MAX_MIX_CUE, MIX_STYLE_LABELS, MIX_STYLES,
-	type AdaptivePlan, type MixStyle, pairGroupHash, planMixLocal, recordMixVote, type TrackProfile,
+	type AdaptivePlan, type MixStyle, recordingGroup, planMixLocal, recordMixVote, type TrackProfile,
 } from "./automix";
 import { EDGE_SECONDS, measureLoudness } from "./automix-analysis";
 import { PageHeading } from "./browse";
 import { DownloadSimple, Play, Sparkle, SpinnerGap, Stop, ThumbsDown, ThumbsUp, UploadSimple } from "./icons";
 import { useMixAudition } from "./mix-audition";
 import { comparisonVersions, MixComparison } from "./mix-comparison";
-import { pairFingerprint } from "./mix-community";
+import { communityStatus, pairFingerprint } from "./mix-community";
+import { MIX_BACKBONE, ORIGINAL_HEAD } from '../packages/core/src/mix-learning';
+import type { Taste } from '../packages/core/src/mix-taste';
 import { MixTimeline } from "./mix-timeline";
 import { Art, useCatalog } from "./music";
 import { bpmMatchRate, type MixTweaks } from "./transition";
@@ -122,7 +124,38 @@ function MixDeck({ slot, track, analysis, candidates, onSelect }: {
 	);
 }
 
-export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal, onModelUpdated, onNotice, volume, onAudition }: {
+type ModelStats = ReturnType<typeof automixStats>;
+
+function ModelReport({ stats, learning, preferences }: { stats: ModelStats; learning: boolean; preferences: number }) {
+	const { meta, release, votes } = stats;
+	const base = release === 'bundled' || release === ORIGINAL_HEAD;
+	const origin = stats.custom ? stats.trainedLocally ? 'Treinado neste dispositivo' : 'Pesos importados' : base ? 'Original' : 'Coletivo';
+	const { enabled, waiting, sent } = communityStatus();
+	const count = (n?: number) => n?.toLocaleString('pt-BR') ?? '—';
+	return <details className="model-report">
+		<summary>Modelo e treino · {stats.version} · {origin} · {votes} {votes === 1 ? 'voto local' : 'votos locais'}</summary>
+		<p>{stats.custom ? stats.version : MIX_BACKBONE} · {meta?.dataset?.toUpperCase() ?? 'Dataset não informado'}{!stats.custom && ` · ${release === 'bundled' ? 'embutido' : release.slice(0,12)}`}</p>
+		<div className="mix-metrics">
+			<span>Treino <b>{count(meta?.train_candidates)}</b></span><span>Validação <b>{count(meta?.val_candidates)}</b></span>
+			<span>Perda de validação <b>{meta?.val_loss?.toFixed(4) ?? '—'}</b></span>
+			{meta?.val_top1_style !== undefined && <span>Acerto de estilo <b>{(100 * meta.val_top1_style).toFixed(1)}%</b></span>}
+		</div>
+		<p>Essas métricas são do modelo ativo. Acertar o estilo do conjunto de validação não mede se a mistura soou bem. Use o teste cego para comparar o Automix atual, o anterior e o crossfade.</p>
+		<p><b>Seu perfil:</b> {learning ? `${preferences} preferências na classificação. ${stats.studioCount} votos no Studio e ${votes-stats.studioCount} na fila. ${nativeMix ? 'O app pode treinar localmente a partir de 12 votos.' : 'O navegador personaliza a escolha, sem treinar novos pesos.'}` : 'Personalização desativada.'}</p>
+		<p><b>Treino coletivo:</b> {enabled ? `${sent} envios confirmados neste dispositivo · ${waiting} pendentes.` : 'Contribuição desativada neste dispositivo.'} Apenas avaliações elegíveis de arquivos locais autorizados. O treino semanal exige pelo menos 96 exemplos de treino e 24 de validação, com notas positivas e negativas.</p>
+		<a className="text-link" href="https://github.com/realkalashnikov/heard/actions/workflows/automix.yml" target="_blank" rel="noreferrer">Ver execuções e logs do treino ↗</a>
+	</details>;
+}
+
+type Suggestion = { track: Entry; plan: AdaptivePlan };
+
+export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal, onModelUpdated, onNotice, volume, onAudition, taste, stats, learning, mode, onEnable, lastHandoff }: {
+	taste: Taste[];
+	stats: ModelStats;
+	learning: boolean;
+	mode: string;
+	onEnable: () => void;
+	lastHandoff?: string;
 	candidates: Entry[];
 	defaultA?: Entry;
 	defaultB?: Entry;
@@ -141,7 +174,33 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	const profileA = analysisA.profile;
 	const profileB = analysisB.profile;
 	const model = activeModel();
-	const aiPlan = useMemo(() => profileA && profileB ? planMixLocal(profileA.tail, profileB.head, model) : null, [profileA, profileB, model]);
+	const aiPlan = useMemo(() => profileA && profileB && trackA && trackB ? planMixLocal(profileA.tail, profileB.head, model, { rows: taste, group: recordingGroup(trackA,trackB) }) : null, [profileA, profileB, model, taste, trackA, trackB]);
+	const [matches,setMatches] = useState<Suggestion[]>([]);
+	const [progress,setProgress] = useState('');
+	const [searching,setSearching] = useState(false);
+	const scan = useRef(0);
+	useEffect(() => () => { scan.current++; }, []);
+	async function recommend() {
+		if (!profileA || !trackA) return;
+		const id = ++scan.current;
+		const pool = candidates.filter(t => t.id !== trackA.id && t.id !== trackB?.id).slice(0, 5);
+		const results: Suggestion[] = [];
+		let analyzed = 0;
+		setMatches([]);
+		setSearching(true);
+		for (const [i,track] of pool.entries()) {
+			setProgress(`Analisando ${i+1} de ${pool.length} · ${track.title}`);
+			const profile = await analyzeEntry(track).catch(() => null);
+			if (id !== scan.current) return;
+			if (!profile) continue;
+			analyzed++;
+			const plan = planMixLocal(profileA.tail, profile.head, model, { rows:taste, group:recordingGroup(trackA,track) });
+			if (plan.seconds) results.push({ track, plan });
+		}
+		setMatches(results.sort((a,b) => b.plan.confidence-a.plan.confidence).slice(0,3));
+		setProgress(pool.length ? `${analyzed} de ${pool.length} analisadas · ${results.length} com sobreposição segura` : 'Adicione mais faixas à fila ou à biblioteca.');
+		setSearching(false);
+	}
 	const [versions, setVersions] = useState<ReturnType<typeof comparisonVersions>>();
 	const edited = useRef(false);
 	const [style, setStyle] = useState<MixStyle>("clean");
@@ -153,7 +212,6 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	const [loop, setLoop] = useState(false);
 	const [bypass, setBypass] = useState(false);
 	const [tweaks, setTweaks] = useState<MixTweaks>({});
-	const [stats, setStats] = useState(automixStats);
 	const [saving, setSaving] = useState(false);
 	const audition = useMixAudition(loop, bypass, tweaks, volume);
 	const secondsA = edgeSpan(profileA, trackA);
@@ -170,6 +228,10 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 	const suggested = aiPlan && aiPlan.cue_out === out && aiPlan.cue_in === incoming && aiPlan.seconds === length &&
 		aiPlan.style === style && bpmMatch === aiPlan.bpm_match && manualRate === (bpmMatch ? detectedRate : 1) && !Object.keys(tweaks).length;
 	function changePair() {
+		scan.current++;
+		setProgress('');
+		setMatches([]);
+		setSearching(false);
 		audition.stop("");
 		setVersions(undefined);
 		edited.current = false;
@@ -218,10 +280,9 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 			const pair = suggested && aiPlan?.reason === 'tail' ? undefined : await pairFingerprint(profileA, profileB);
 			const promoted = await recordMixVote({
 				style, seq: evaluation.seq, glob: evaluation.glob, rating, bpm_match: bpmMatch,
-				group: pairGroupHash(trackA.id, trackB.id), source: "studio",
+				group: recordingGroup(trackA, trackB), source: "studio",
 				recipe: { cueOut: out, cueIn: incoming, seconds: length, gainB: evaluation.gain, rate, tweaks },
 			}, pair);
-			setStats(automixStats());
 			onModelUpdated();
 			onNotice(promoted ? "Avaliação salva. O modelo atualizado passou na validação local." : "Avaliação salva neste dispositivo.");
 		} catch {
@@ -244,6 +305,22 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 			<PageHeading title="Transition Studio" description="Alinhe duas faixas, ouça a transição e ajuste a passagem de um deck para o outro.">
 				<button type="button" className="pill" onClick={onImportLocal}><UploadSimple /> Importar áudio</button>
 			</PageHeading>
+			{!versions && <section className="settings-card studio-advice" aria-label="Recomendação do Automix">
+				<div className="mix-stage-head">
+					<div><h2><Sparkle /> Recomendação do Automix</h2>
+					<p aria-live="polite">{aiPlan ? <><strong>{REASONS[aiPlan.reason]}</strong>{aiPlan.seconds > 0 && ` · ${aiPlan.seconds.toFixed(2)} s`}</> : !trackA || !trackB ? 'Escolha duas faixas para calcular a passagem.' : analysisA.loading || analysisB.loading ? 'Analisando as duas gravações…' : 'Faltou áudio integral para analisar o par. Na fila, o Automix espera o fim da faixa.'}</p></div>
+					{aiPlan && <button type="button" className="pill" disabled={Boolean(suggested) || audition.playing} onClick={applySuggestion}>{suggested ? 'Aplicada no Studio' : 'Aplicar recomendação'}</button>}
+				</div>
+				{aiPlan && <p className="settings-note">{!aiPlan.seconds && 'Não foi encontrada uma janela de mistura segura. '}Saída a {aiPlan.cue_out.toFixed(2)} s do fim · Entrada em {aiPlan.cue_in.toFixed(2)} s · {aiPlan.bpm_match ? 'Tempo sincronizado' : 'Velocidade original'}</p>}
+				{mode !== 'automix' && <div className="connection-actions">{mode === 'video' ? 'O vídeo oficial não permite misturar os decks.' : <><span>Fila em {mode === 'gapless' ? 'Sem intervalo' : 'Crossfade'}</span><button type="button" className="chip" onClick={onEnable}>Ativar Automix na fila</button></>}</div>}
+				{lastHandoff && <p className="settings-note">Última passagem na fila: {lastHandoff}</p>}
+				<div className="connection-actions">
+					<button type="button" className="chip" disabled={!profileA || audition.playing} onClick={() => { if (searching) { scan.current++; setSearching(false); setProgress('Busca interrompida.'); } else void recommend(); }}>{searching ? 'Parar busca' : 'Sugerir próxima faixa'}</button>
+					<output className="settings-note">{progress || 'Compara até 5 faixas da fila, biblioteca e catálogo.'}</output>
+				</div>
+				{matches.map(({track,plan}) => <button className="studio-match" type="button" key={track.id} disabled={audition.playing} onClick={() => { changePair(); setPickedB(track); }}><strong>{track.title}</strong><span>{REASONS[plan.reason]} · {plan.seconds.toFixed(2)} s · Usar no B</span></button>)}
+				<ModelReport stats={stats} learning={learning} preferences={taste.length}/>
+			</section>}
 			<div className="mix-decks">
 				<MixDeck slot="a" track={trackA} analysis={analysisA} candidates={candidates} onSelect={(entry) => { if (entry !== trackA) { changePair(); setPickedA(entry); } }} />
 				<MixDeck slot="b" track={trackB} analysis={analysisB} candidates={candidates} onSelect={(entry) => { if (entry !== trackB) { changePair(); setPickedB(entry); } }} />
@@ -253,7 +330,6 @@ export function TransitionStudio({ candidates, defaultA, defaultB, onImportLocal
 				<div className="mix-stage-head">
 					<div><h2 id="mix-timeline-heading">Linha do tempo</h2><p className="settings-note">{aiPlan ? `${suggested ? "Automix" : "Sugestão"}: ${REASONS[aiPlan.reason]}` : "Arraste os marcadores para ajustar a passagem."}</p></div>
 					<div className="connection-actions">
-						{aiPlan && !suggested && <button type="button" className="pill" disabled={audition.playing} onClick={applySuggestion}><Sparkle /> Aplicar sugestão</button>}
 						{aiPlan && <button type="button" className="pill" disabled={audition.playing} onClick={compare}>Teste cego</button>}
 						<button type="button" className="pill accent" disabled={!trackA || !trackB} onClick={() => audition.playing ? audition.stop() : startAudition()}>
 							{audition.playing ? <><Stop weight="fill" /> Parar prévia</> : <><Play weight="fill" /> Testar transição</>}

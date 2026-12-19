@@ -909,8 +909,10 @@ export async function analyzeEntry(entry: Entry): Promise<TrackProfile | null> {
 			rawBuf = await file.arrayBuffer();
 		} else {
 			const bytes = await analysisAudio(entry.licensedAudio ? licensedStreamUrl(entry.id) : streamUrl(entry.id));
-			if (!bytes) return null;
-			rawBuf = bytes;
+			if (!bytes && entry.licensedAudio) return null;
+			const complete = bytes ?? await analysisAudio(streamUrl(entry.id, 'aac'));
+			if (!complete) return null;
+			rawBuf = complete;
 		}
 
 		const ctx = new OfflineAudioContext(1, 1, 22050);
@@ -1007,6 +1009,7 @@ export function automixStats() {
 		votes: votes.length,
 		studioCount,
 		custom,
+		trainedLocally: custom && Boolean(readPreference(`${modelKey}-base`, null)),
 		release: globalRelease(),
 		meta: model.meta,
 	};
